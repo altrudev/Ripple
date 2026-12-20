@@ -72,7 +72,7 @@ Node shape (both modes): `{ id, kind: 'file'|'package', sub, label, group, inn, 
 
 ## 5. Testing — every change
 
-1. `node tests/core.test.js` — 15 tests, must all pass.
+1. `node tests/core.test.js` — 22 tests (incl. 7 safety guards: CSP, JSZip SRI, text-only rendering, token, size/file caps, link check, linear-time Go reader), must all pass.
 2. `node tests/browser.check.js` — 13 checks: example map, time, health, inside view + ripple, account groups/links/health, frame time < 16 ms, and **no page scroll across 40 states** (4 window sizes × selected / insight open / inside a file / time moved back). Needs Playwright + Chromium wherever you run it (on the VPS: `playwright-core` with Chromium in `~/.cache/ms-playwright`).
 3. After deploying, a **real-data check** on the live page (VPS, `~/claude-scratch/pw/`): `ripple-settle.js` (altrudev account, waits for the layout to settle), `ripple-ghost.js`, `ripple-inside.js` (Lullwire-Relay → relay.go), `ripple-time.js` (+ PWX). These spend the VPS IP's GitHub allowance (~60 unauthenticated calls/hour): account map = 1 call, repo map ≈ 4.
 

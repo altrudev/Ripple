@@ -224,4 +224,57 @@ test('inside: calls, top-level code, other files, callers — and the ripple rea
   assert(callsIn(py, 'fn:a', 'fn:b') && callsIn(py, 'fn:(top)', 'fn:a') && !callsIn(py, 'fn:b', 'fn:a'), 'Python body ends at dedent; top-level call');
 });
 
+// ---- safety guards (DDC audit 2026-12-20): each test fails if its guard is weakened ----
+const ui = script.split('// ===== UI =====')[1];
+const parseRepo = new Function(ui.match(/function parseRepo\(str\) \{[\s\S]*?\n\}/)[0] + ';return parseRepo;')();
+
+test('safety: hostile Go file (unclosed import blocks) reads in linear time', () => {
+  const s = 'import (\n"'.repeat(39000);
+  const t = Date.now(); R.buildGraph({ 'a.go': s, 'b.go': 'import (\n"fmt"\n"x/y"\n)' }); const ms = Date.now() - t;
+  assert(ms < 1000, 'took ' + ms + ' ms');
+  const g = R.buildGraph({ 'm.go': 'package m\nimport (\n  "github.com/a/x"\n  y "github.com/b/y"\n)\nimport "github.com/c/z"\n', 'go.mod': 'module example.com/m\n' });
+  ['github.com/a/x', 'github.com/b/y', 'github.com/c/z'].forEach(k => assert(JSON.stringify(g).includes(k), 'Go import ' + k + ' still read'));
+});
+
+test('safety: files over the size limit are skipped', () => {
+  assert.strictEqual(R.wanted('a.js', 400001), false);
+  assert.strictEqual(R.wanted('README.md', 200001), false);
+  assert.strictEqual(R.wanted('a.js', 1000), true);
+});
+
+test('safety: a repo map reads at most MAX_FILES source files (plus manifests)', () => {
+  const pick = new Function(core + ';' + ui.match(/function pickPaths\(list\) \{[\s\S]*?\n\}/)[0] + ';return { pickPaths, MAX_FILES };')();
+  const list = [{ path: 'package.json', size: 10 }]; for (let i = 0; i < pick.MAX_FILES + 50; i++) list.push({ path: 'f' + i + '.js', size: 10 });
+  const r = pick.pickPaths(list);
+  assert.strictEqual(r.capped, true); assert.strictEqual(r.list.length, pick.MAX_FILES + 1); assert.strictEqual(r.total, pick.MAX_FILES + 50);
+});
+
+test('safety: links that would change the GitHub API path are refused', () => {
+  ['github.com/../x', 'github.com/a/..', 'github.com/a/.', 'github.com/a/b?x=1', 'github.com/a/b#c', 'github.com/a%2f/b', 'github.com/a/b%2f..']
+    .forEach(u => assert.strictEqual(parseRepo(u), null, u));
+  assert.deepStrictEqual(parseRepo('https://github.com/altrudev/Ripple'), { owner: 'altrudev', repo: 'Ripple', branch: null });
+  assert.deepStrictEqual(parseRepo('github.com/altrudev'), { owner: 'altrudev', repo: null, branch: null });
+  assert.deepStrictEqual(parseRepo('github.com/a/b/tree/dev/x'), { owner: 'a', repo: 'b', branch: 'dev/x' });
+});
+
+test('safety: repo text only reaches the page as text', () => {
+  assert(/if \(k === 'text'\) e\.textContent = attrs\[k\];/.test(ui), 'el() must set text with textContent');
+  const sinks = ui.match(/\.innerHTML\s*=\s*[^;]*/g) || [];
+  sinks.forEach(x => assert(/innerHTML\s*=\s*('|"|')(<svg|'|$)/.test(x.replace(/\s+/g, ' ')) || /innerHTML\s*=\s*''/.test(x), 'innerHTML gets non-literal: ' + x.slice(0, 80)));
+  assert(!/insertAdjacentHTML|outerHTML\s*=|document\.write|\beval\(|new Function/.test(ui), 'no other HTML/code sinks');
+});
+
+test('safety: token stays in the tab and only goes to api.github.com', () => {
+  assert(!/localStorage|sessionStorage|indexedDB|document\.cookie/.test(ui), 'nothing is stored');
+  assert(/var url = token \? api \+ '\/contents\/'/.test(ui), 'with a token, file reads go through api.github.com, not raw.githubusercontent.com');
+});
+
+test('safety: outside code is pinned and the page can only talk to GitHub', () => {
+  assert(/jszip\.min\.js" integrity="sha512-XMVd28F1oH\/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==" crossorigin="anonymous"/.test(html), 'JSZip has its SRI hash');
+  const csp = (html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/) || [])[1] || '';
+  assert(/default-src 'none'/.test(csp), 'CSP default-src none');
+  assert.strictEqual((csp.match(/connect-src ([^;]+)/) || [])[1], 'https://api.github.com https://raw.githubusercontent.com', 'connect-src is GitHub only');
+  assert(!/<script[^>]+src="(?!https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/)/.test(html.split('<script>\n')[0]), 'no other outside scripts');
+});
+
 console.log('\n' + passed + ' passed' + (process.exitCode ? ', some FAILED' : ''));

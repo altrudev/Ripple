@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
 <title>Ripple — see what breaks before you touch it</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <style>
 :root{--navy:#1E1A2E;--deep:#14111F;--panel:#28233C;--panel2:#221E35;--line:#3D3657;--text:#F4F1EC;--muted:#B9B3C9;--coral:#E8836A;--break:#FF7A59;--teal:#6BBFB0;--amber:#F2C14E}
 *{box-sizing:border-box}
@@ -428,7 +429,14 @@ function rustRefs(src, p) {
 }
 function goRefs(src) {
   var s = stripJsComments(src), refs = [];
-  each(/\bimport\s*\(([\s\S]*?)\)/g, s, function (m) { each(/"([^"]+)"/g, m[1], function (k) { refs.push({ t: 'gopkg', path: k[1] }); }); });
+  // import ( ... ) blocks: one indexOf per block, so an unclosed "import (" can't make this quadratic
+  var bre = /\bimport\s*\(/g, bm;
+  while ((bm = bre.exec(s))) {
+    var bend = s.indexOf(')', bre.lastIndex);
+    if (bend < 0) break;
+    each(/"([^"]+)"/g, s.slice(bre.lastIndex, bend), function (k) { refs.push({ t: 'gopkg', path: k[1] }); });
+    bre.lastIndex = bend + 1;
+  }
   each(/\bimport\s+(?:[\w.]+\s+)?"([^"]+)"/g, s, function (m) { refs.push({ t: 'gopkg', path: m[1] }); });
   return { refs: refs, unknown: 0 };
 }
@@ -1042,8 +1050,10 @@ function parseRepo(str) {
   var s = str.trim().replace(/\.git$/, '').replace(/^https?:\/\//, '').replace(/^www\./, '');
   s = s.replace(/^github\.com\//, '');
   var p = s.split('/').filter(Boolean);
-  if (p.length < 1 || !/^[\w.-]+$/.test(p[0])) return null;
+  var okName = function (x) { return /^[\w.-]+$/.test(x) && x !== '.' && x !== '..'; };
+  if (p.length < 1 || !okName(p[0])) return null;
   if (p.length === 1) return { owner: p[0], repo: null, branch: null };
+  if (!okName(p[1])) return null;
   var out = { owner: p[0], repo: p[1], branch: null };
   if (p[2] === 'tree' && p[3]) out.branch = p.slice(3).join('/');
   return out;
