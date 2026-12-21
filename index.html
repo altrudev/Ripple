@@ -91,8 +91,8 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 .grp{display:flex;flex-direction:column;gap:2px}
 .grp>div{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:700;margin-top:6px}
 .sel .path{font-size:13px;color:var(--muted);word-break:break-all}
-.sel .nums{display:flex;gap:16px;font-size:14px}
-.sel .nums b{font-family:'DM Sans',system-ui,sans-serif;font-weight:700;font-size:20px;display:block;font-variant-numeric:tabular-nums}
+.sel .nums,.lens-nums{display:flex;gap:16px;font-size:14px;flex-wrap:wrap}
+.sel .nums b,.lens-nums b{font-family:'DM Sans',system-ui,sans-serif;font-weight:700;font-size:20px;display:block;font-variant-numeric:tabular-nums}
 .foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px;color:var(--muted);font-size:13px}
 #drop{position:fixed;inset:0;background:rgba(20,17,31,.88);display:none;align-items:center;justify-content:center;z-index:20;border:3px dashed var(--teal)}
 #drop div{font-family:'DM Sans',system-ui,sans-serif;font-weight:700;font-size:28px}
@@ -227,6 +227,7 @@ body.has-map #status{margin:0;flex-basis:100%}
       <span class="or">or</span>
       <label class="btn ghost" for="zip" style="display:inline-flex;align-items:center">Open a .zip</label>
       <input id="zip" type="file" accept=".zip" class="sr">
+      <input id="lensFile" type="file" accept=".json,application/json" class="sr" aria-label="Add a report (.json)">
       <button class="btn ghost" type="button" id="sample">Try a sample</button>
     </form>
     <details>
@@ -1004,6 +1005,70 @@ function insideGraph(path, src, outFiles, inFiles) {
   var ids = new Set(nodes.map(function (n) { return n.id; }));
   return { nodes: nodes, edges: Array.from(edges.values()).filter(function (e) { return ids.has(e.from) && ids.has(e.to); }), missing: [], unknownTotal: 0, unknownFiles: [], builtinCount: 0, unusedDeps: [], lang: me.lang };
 }
+// ----- lenses: an outside report laid over the map (pqdocket scan, Living Architecture Nodes export) -----
+// Reports are untrusted input: only known shapes are read, every value is type-checked and capped,
+// and nothing from a report is ever treated as HTML.
+var LENS_MAX_ITEMS = 50000;
+function lensPath(p) { return typeof p === 'string' && p.length < 1000 ? normPath(p.replace(/\\/g, '/').replace(/^\.\//, '')) : null; }
+function lensStr(s, max) { return typeof s === 'string' ? s.slice(0, max || 200) : ''; }
+function readLensReport(json) {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('That file isn’t a report Ripple knows.');
+  var files = Object.create(null), add = function (p, item) { var k = lensPath(p); if (!k) return; (files[k] || (files[k] = [])).push(item); };
+  // pqdocket scan report (schema scan-report 1.x)
+  if (json.scanner && json.scanner.name === 'pqdocket' && Array.isArray(json.findings)) {
+    json.findings.slice(0, LENS_MAX_ITEMS).forEach(function (f) {
+      if (!f || typeof f !== 'object' || !f.evidence || typeof f.evidence !== 'object') return;
+      add(f.evidence.path, {
+        title: lensStr(f.title), rule: lensStr(f.rule_id, 40), family: lensStr(f.algorithm_family, 60),
+        line: Number.isInteger(f.evidence.line_start) ? f.evidence.line_start : null,
+        severity: lensStr(f.severity, 10), vulnerable: f.quantum_relevance === 'vulnerable_to_large_scale_shor'
+      });
+    });
+    return { kind: 'quantum', tool: 'pqdocket ' + lensStr(json.scanner.version, 20), files: files };
+  }
+  // Living Architecture Nodes: core CLI export, GitHub Action diagnostic, VS Code export
+  var pairs = null, missing = null, dirty = null, texts = Object.create(null);
+  if (typeof json.generator === 'string' && /^Living Architecture Nodes/.test(json.generator) && Array.isArray(json.sourceNodePairs)) {
+    pairs = json.sourceNodePairs;
+    if (Array.isArray(json.nodeContents)) json.nodeContents.slice(0, LENS_MAX_ITEMS).forEach(function (n) { var k = n && lensPath(n.path); if (k && typeof n.content === 'string') texts[k] = n.content.slice(0, 1500); });
+  } else if (typeof json.schema === 'string' && /^living-architecture-nodes-action-diagnostic@/.test(json.schema) && json.check) {
+    missing = json.check.missingNodes; dirty = json.check.dirtyNodes;
+  } else if (json.tool === 'Living Architecture Nodes VS Code Extension' && json.report) {
+    missing = json.report.missingNodes; dirty = json.report.dirtyNodes;
+  } else throw new Error('That file isn’t a report Ripple knows. Use a pqdocket scan (pqdocket scan . --output report.json) or a Living Architecture Nodes export (lan export .).');
+  if (pairs) pairs.slice(0, LENS_MAX_ITEMS).forEach(function (pr) {
+    if (!pr || typeof pr !== 'object') return;
+    var np = lensPath(pr.nodePath);
+    add(pr.sourcePath, { state: pr.nodeExists !== true ? 'missing' : pr.dirty === true ? 'stale' : 'ok', node: np, text: np && texts[np] || '' });
+  });
+  else {
+    (Array.isArray(missing) ? missing : []).slice(0, LENS_MAX_ITEMS).forEach(function (m) { if (m) add(m.sourcePath, { state: 'missing', node: lensPath(m.nodePath), text: '' }); });
+    (Array.isArray(dirty) ? dirty : []).slice(0, LENS_MAX_ITEMS).forEach(function (m) { if (m) add(m.sourcePath, { state: 'stale', node: lensPath(m.nodePath), text: '' }); });
+  }
+  return { kind: 'nodes', tool: 'Living Architecture Nodes', files: files };
+}
+// Matches report paths to file objects on the map. A report made from a parent folder still matches
+// when every path shares the same extra leading folders.
+function applyLens(lens, nodes) {
+  var ids = new Set(nodes.filter(function (n) { return n.kind === 'file'; }).map(function (n) { return n.id; }));
+  var paths = Object.keys(lens.files), strip = '';
+  if (paths.length && !paths.some(function (p) { return ids.has(p); })) {
+    var first = paths[0].split('/');
+    for (var i = 1; i < first.length; i++) { var pre = first.slice(0, i).join('/') + '/'; if (paths.every(function (p) { return p.indexOf(pre) === 0; }) && paths.some(function (p) { return ids.has(p.slice(pre.length)); })) { strip = pre; break; } }
+  }
+  var byId = new Map(), unmatched = [];
+  paths.forEach(function (p) {
+    var id = strip ? p.slice(strip.length) : p, items = lens.files[p];
+    if (!ids.has(id)) { unmatched.push(p); return; }
+    var mark;
+    if (lens.kind === 'quantum') mark = items.some(function (x) { return x.vulnerable; }) ? 'quantum' : 'pqc-info';
+    else mark = items.some(function (x) { return x.state === 'stale'; }) ? 'stale' : items.some(function (x) { return x.state === 'missing'; }) ? 'missing' : 'ok';
+    byId.set(id, { mark: mark, items: items });
+  });
+  var targets = [];
+  byId.forEach(function (v, id) { if (v.mark === 'quantum' || v.mark === 'stale' || v.mark === 'missing') targets.push(id); });
+  return { byId: byId, unmatched: unmatched, targets: targets, strip: strip };
+}
 // ===== CORE END =====
 
 var SAMPLE = {
@@ -1176,21 +1241,56 @@ function manifestInfo(f) {
   }
   return { own: own.map(normDep), deps: deps.map(normDep).filter(Boolean) };
 }
+// Every repo of an account, page by page (GitHub gives 100 per page).
+// With a token for your own account (or an organization you belong to) private repos are included;
+// GitHub never lists someone else's private repos.
+var MAX_ACCOUNT_REPOS = 1000;
+function listAccountRepos(owner, token) {
+  var base = 'https://api.github.com/users/' + encodeURIComponent(owner) + '/repos?type=owner&sort=pushed&per_page=100';
+  var scope = 'public';
+  var pick = !token ? Promise.resolve() : gh('https://api.github.com/user', token).then(function (me) {
+    if (me && me.login && me.login.toLowerCase() === owner.toLowerCase()) {
+      base = 'https://api.github.com/user/repos?affiliation=owner&visibility=all&sort=pushed&per_page=100'; scope = 'all';
+      return;
+    }
+    return gh('https://api.github.com/orgs/' + encodeURIComponent(owner), token).then(function (org) {
+      if (org && org.login) { base = 'https://api.github.com/orgs/' + encodeURIComponent(owner) + '/repos?type=all&sort=pushed&per_page=100'; scope = 'member'; }
+    }, function () {});
+  });
+  return pick.then(function () {
+    var all = [];
+    var page = function (n) {
+      status('Finding ' + owner + '’s repos… page ' + n, 0.03);
+      return gh(base + '&page=' + n, token).then(function (list) {
+        if (!Array.isArray(list)) throw new Error('GitHub sent an unexpected answer.');
+        all = all.concat(list);
+        if (list.length === 100 && all.length < MAX_ACCOUNT_REPOS) return page(n + 1);
+        return { repos: all, scope: scope, capped: list.length === 100 };
+      });
+    };
+    return page(1);
+  });
+}
 function loadAccount(owner, token) {
   status('Finding ' + owner + '’s repos…', 0.03);
-  return gh('https://api.github.com/users/' + encodeURIComponent(owner) + '/repos?per_page=100&sort=pushed', token).then(function (list) {
-    if (!Array.isArray(list) || !list.length) throw new Error(owner + ' has no public repos to map.');
+  return listAccountRepos(owner, token).then(function (found) {
+    var list = found.repos;
+    if (!list.length) throw new Error(owner + ' has no ' + (found.scope === 'public' ? 'public ' : '') + 'repos to map.' + (token ? '' : ' Private ones need a token.'));
     var forks = list.filter(function (r) { return r.fork; }).length;
-    var repos = list.filter(function (r) { return !r.fork; }).slice(0, 80);
+    var repos = list.filter(function (r) { return !r.fork; });
+    var hidden = repos.filter(function (r) { return r.private; }).length;
     var FILES = ['README.md', 'readme.md', 'package.json', 'requirements.txt', 'pyproject.toml', 'Cargo.toml', 'go.mod'];
     var jobs = [];
     repos.forEach(function (r) { r._f = {}; FILES.forEach(function (f) { jobs.push({ r: r, f: f }); }); });
     return pool(jobs, 10, function (j) {
       if (j.f === 'readme.md' && j.r._f['README.md']) return Promise.resolve();
-      return fetch('https://raw.githubusercontent.com/' + owner + '/' + encodeURIComponent(j.r.name) + '/HEAD/' + j.f)
-        .then(function (x) { return x.ok ? x.text() : null; }).then(function (t) { if (t != null) j.r._f[j.f] = t.slice(0, 300000); });
+      // Private repos are read through the API with the token; public ones from raw files (no API budget).
+      var read = j.r.private && token
+        ? gh('https://api.github.com/repos/' + encodeURIComponent(j.r.owner.login) + '/' + encodeURIComponent(j.r.name) + '/contents/' + j.f, token, true).catch(function () { return null; })
+        : fetch('https://raw.githubusercontent.com/' + encodeURIComponent(j.r.owner.login) + '/' + encodeURIComponent(j.r.name) + '/HEAD/' + j.f).then(function (x) { return x.ok ? x.text() : null; });
+      return read.then(function (t) { if (t != null) j.r._f[j.f] = t.slice(0, 300000); });
     }, function (d) { status('Reading ' + repos.length + ' repos… ' + Math.round(d / jobs.length * 100) + '%', 0.06 + 0.88 * d / jobs.length); })
-    .then(function () { return { graph: buildAccountGraph(owner, repos), meta: { name: owner, ref: repos.length + ' repos' + (forks ? ' · ' + forks + ' forks left out' : ''), url: 'https://github.com/' + owner, kind: 'account', owner: owner } }; });
+    .then(function () { return { graph: buildAccountGraph(owner, repos), meta: { name: owner, ref: repos.length + ' repos' + (hidden ? ' (' + hidden + ' private)' : '') + (forks ? ' · ' + forks + ' forks left out' : '') + (found.scope === 'public' ? ' · public only — add a token to include your private repos' : '') + (found.capped ? ' · first ' + MAX_ACCOUNT_REPOS + ' only' : ''), url: 'https://github.com/' + owner, kind: 'account', owner: owner } }; });
   }).catch(function (e) {
     if (e instanceof TypeError) throw new Error('This page can’t reach GitHub from here. Open it from altru.dev/apps/ripple/try instead.');
     throw e;
@@ -1285,7 +1385,7 @@ function start(res) {
   S.unit = res.meta.kind === 'account' ? 'repos' : res.meta.kind === 'inside' ? 'functions' : 'files';
   if (res.files) { if (S.files !== res.files) insideCache.clear(); S.lastRepo = res; S.files = res.files; }
   if (!g.nodes.length) throw new Error('No readable text files found in this repo (only images or binaries?).');
-  S.g = g; S.byId = linkUp(g); S.meta = res.meta; S.removed = new Set(); S.depth = new Map(); S.selected = null;
+  S.g = g; S.byId = linkUp(g); S.meta = res.meta; S.removed = new Set(); S.depth = new Map(); S.selected = null; S.lens = null;
   if (res.meta.kind === 'account') g.nodes.forEach(function (n) { if (n.groups) n.group = n.groups[S.groupBy] || n.groups.family; });
   var base = g.nodes.length < 40 ? 6 : g.nodes.length < 150 ? 4 : 3;
   g.nodes.forEach(function (n) {
@@ -1422,7 +1522,9 @@ function draw(t) {
     shapePath(n);
     if (isRem) { ctx.fillStyle = '#14111F'; ctx.fill(); ctx.strokeStyle = '#F4F1EC'; ctx.lineWidth = lw * 2; ctx.stroke(); var s = n.r * .6; ctx.beginPath(); ctx.moveTo(n.x - s, n.y - s); ctx.lineTo(n.x + s, n.y + s); ctx.moveTo(n.x + s, n.y - s); ctx.lineTo(n.x - s, n.y + s); ctx.stroke(); }
     else ctx.fill();
-    if (n._h && !isRem && !isB) { var r0 = n.r; n.r = r0 + 3.2 / v.k + r0 * 0.12; ctx.beginPath(); shapePath(n); n.r = r0; ctx.strokeStyle = HEALTH_COLOR[n._h.level]; ctx.lineWidth = lw * (n._h.level === 'quiet' ? 1.4 : 2); ctx.stroke(); }
+    var lensOn = !!(S.lens && S.unit === 'files'), lm = lensOn ? S.lens.byId.get(n.id) : null;
+    if (lm && lm.mark !== 'pqc-info' && !isRem && !isB) { var r1 = n.r; n.r = r1 + 7 / v.k + r1 * 0.28; ctx.beginPath(); shapePath(n); n.r = r1; ctx.strokeStyle = LENS_COLOR[lm.mark]; ctx.lineWidth = lw * 2.2; if (lm.mark === 'missing') ctx.setLineDash([4 / v.k, 3 / v.k]); ctx.stroke(); ctx.setLineDash([]); }
+    if (n._h && !lensOn && !isRem && !isB) { var r0 = n.r; n.r = r0 + 3.2 / v.k + r0 * 0.12; ctx.beginPath(); shapePath(n); n.r = r0; ctx.strokeStyle = HEALTH_COLOR[n._h.level]; ctx.lineWidth = lw * (n._h.level === 'quiet' ? 1.4 : 2); ctx.stroke(); }
     if (n === sel) { ctx.globalAlpha = 1; ctx.strokeStyle = '#F4F1EC'; ctx.lineWidth = lw * 2; ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 4 / v.k, 0, Math.PI * 2); ctx.stroke(); }
     if (isB && !isRem) {
       var age = t - S.rippleT - S.depth.get(n.id) * 140;
@@ -1687,6 +1789,7 @@ function renderInsights() {
   if (g.unusedDeps.length) box.appendChild(insight('Installed, never imported', g.unusedDeps.length, 'Listed in package.json but no file imports them', g.unusedDeps.map(function (d) { return { label: d }; })));
   if (g.missing.length) box.appendChild(insight('Can’t find', g.missing.length, 'References to files that aren’t in the repo (or are generated at build time)', g.missing.map(function (m) { return { id: m.from, label: m.spec, title: m.from + ' → ' + m.spec }; })));
   if (g.unknownTotal) box.appendChild(insight('Loaded by name at runtime', g.unknownTotal, 'The map can’t see these links — check them by hand', g.unknownFiles.map(function (id) { return { id: id, label: baseOf(id), title: id }; })));
+  box.appendChild(lensCard());
 }
 function renderLegend() {
   var lg = $('#legend'); lg.innerHTML = '';
@@ -1715,7 +1818,8 @@ function renderLegend() {
   shp.setAttribute('aria-label', 'Shapes: circle code, hexagon script, triangle config, page doc, dashed line mention');
   lg.appendChild(shp);
   lg.appendChild(el('span', {}, [el('i', { style: 'background:' + BREAK }), 'would break']));
-  if (S.health && S.health.size) lg.appendChild(healthLegend());
+  if (S.health && S.health.size && !S.lens) lg.appendChild(healthLegend());
+  if (S.lens && S.unit === 'files') (S.lens.kind === 'quantum' ? ['quantum'] : ['stale', 'missing', 'ok']).forEach(function (m) { lg.appendChild(el('span', {}, [el('i', { style: 'background:transparent;border:2px ' + (m === 'missing' ? 'dashed ' : 'solid ') + LENS_COLOR[m] }), m === 'quantum' ? 'quantum-vulnerable crypto' : m === 'stale' ? 'stale node' : m === 'missing' ? 'no node' : 'node up to date'])); });
   if (S.time) lg.appendChild(el('span', {}, [el('i', { style: 'background:#FFE2A0;box-shadow:0 0 6px 3px rgba(255,226,160,.6)' }), 'changed in this commit']));
 }
 function renderPkgs() {
@@ -1743,6 +1847,7 @@ function renderSel() {
   if (S.unit === 'functions') p.appendChild(el('span', { class: 'path', text: (SUB_LABEL[n.sub] || n.sub) + ' · ' + (n.where || S.meta.name) }));
   else p.appendChild(el('span', { class: 'path', text: n.kind === 'package' ? 'Outside · ' + (SUB_LABEL[n.sub] || '') : n.repo ? (n.repo.lang || 'repository') + (n.group !== (n.repo.lang || 'Other') ? ' · ' + n.group : '') + (n.repo.archived ? ' · archived' : '') : n.id + ' · ' + (SUB_LABEL[n.sub] || '') }));
   if (n._h) p.appendChild(el('span', { class: 'why', style: 'color:' + HEALTH_COLOR[n._h.level] + ';font-size:14px' }, [el('i'), el('span', { style: 'color:var(--text)', text: HEALTH_WORD[n._h.level] + ' — ' + n._h.why })]));
+  lensSel(p, n);
   p.appendChild(el('div', { class: 'nums' }, [
     el('span', {}, [el('b', { text: String(n.inn.length) }), 'used by']),
     n.kind === 'file' ? el('span', {}, [el('b', { text: String(n.out.length) }), 'uses']) : null,
@@ -1841,6 +1946,84 @@ function showGhosts(card) {
     p.appendChild(el('button', { class: 'link sugg', type: 'button', onclick: function () { select(e.s.id); centerOn(e.s); } }, [el('b', { text: e.s.label + '  ↔  ' + e.t.label }), el('small', { text: e.why })]));
   });
   openSheet(true); $('#side').scrollTop = 0;
+}
+
+// ----- lenses (pqdocket / Living Architecture Nodes reports) -----
+var LENS_COLOR = { quantum: '#B48CFF', stale: '#F2C14E', missing: '#8A84A3', ok: '#8FD694' };
+var LENS_WORD = { quantum: 'uses crypto a quantum computer could break', 'pqc-info': 'crypto noted (not quantum-breakable)', stale: 'its node is older than the code', missing: 'no .node.md yet', ok: 'node up to date' };
+function lensTitle() { return S.lens.kind === 'quantum' ? 'Quantum lens' : 'NodeKeeper lens'; }
+function lensCount(mark) { var c = 0; S.lens.byId.forEach(function (v) { if (v.mark === mark) c++; }); return c; }
+function lensCard() {
+  if (!S.lens) {
+    var c = el('button', { class: 'ins', type: 'button', title: 'Lay a pqdocket scan or a Living Architecture Nodes export over this map' }, [el('span', { class: 'k', text: 'Lenses' }), el('span', { class: 'v', text: 'Add a report' }), el('span', { class: 'd', text: 'Quantum-vulnerable crypto, or what your AI knows (.json)' })]);
+    c.addEventListener('click', function () { $('#lensFile').click(); });
+    return c;
+  }
+  var q = S.lens.kind === 'quantum';
+  var v = q ? lensCount('quantum') + ' files' : (lensCount('stale') + ' stale · ' + lensCount('missing') + ' missing');
+  var d = q ? 'use crypto a quantum computer could break' : lensCount('ok') + ' nodes up to date';
+  var card = el('button', { class: 'ins', type: 'button', title: lensTitle() }, [el('span', { class: 'k', text: lensTitle() }), el('span', { class: 'v', text: v }), el('span', { class: 'd', text: d })]);
+  card.addEventListener('click', function () { showLens(card); });
+  return card;
+}
+function showLens(card) {
+  var p = $('#insPane'); p.hidden = false; p.innerHTML = '';
+  Array.prototype.forEach.call(document.querySelectorAll('.ins.on'), function (x) { x.classList.remove('on'); });
+  if (card) card.classList.add('on');
+  var L = S.lens, q = L.kind === 'quantum';
+  p.appendChild(el('div', { class: 'row', style: 'justify-content:space-between' }, [el('h3', { text: lensTitle() }), el('button', { class: 'chip', type: 'button', 'aria-label': 'Close', onclick: function () { p.hidden = true; if (card) card.classList.remove('on'); } }, ['✕'])]));
+  p.appendChild(el('span', { class: 'hint', text: q
+    ? 'Files where ' + L.tool + ' found RSA, elliptic-curve or Diffie-Hellman crypto (purple rings). Switch them all off to see how much of the project a post-quantum move would touch.'
+    : 'What your Living Architecture Nodes say about each file: amber = node older than the code, dashed grey = no node yet, green = up to date. Switch off the stale and missing ones to see how far an AI could change things blind.' }));
+  // Same counting as the "Switched off N → M files affected" banner: affected excludes the switched-off files.
+  var reach = rippleFrom(L.targets, S.byId), files = fileCount(), more = 0;
+  reach.forEach(function (d, id) { var n = S.byId.get(id); if (n && n.kind === 'file' && L.targets.indexOf(id) < 0) more++; });
+  var touched = L.targets.length + more;
+  p.appendChild(el('div', { class: 'lens-nums' }, [
+    el('span', {}, [el('b', { text: String(L.targets.length) }), q ? 'at risk' : 'blind spots']),
+    el('span', {}, [el('b', { text: String(more) }), 'more would feel it']),
+    el('span', {}, [el('b', { text: files ? Math.round(100 * touched / files) + '%' : '0%' }), 'of files touched']),
+    L.unmatched.length ? el('span', {}, [el('b', { text: String(L.unmatched.length) }), 'not on the map']) : null
+  ]));
+  var allOff = L.targets.length > 0 && L.targets.every(function (id) { return S.removed.has(id); });
+  p.appendChild(el('div', { class: 'row' }, [
+    L.targets.length ? el('button', { class: allOff ? 'btn teal' : 'btn primary', type: 'button', onclick: function () { L.targets.forEach(function (id) { if (allOff) S.removed.delete(id); else S.removed.add(id); }); setRemoved('__none__', false); showLens(card); } }, [allOff ? 'Bring them back' : 'Switch them all off']) : null,
+    el('button', { class: 'btn ghost', type: 'button', onclick: function () { S.lens = null; p.hidden = true; renderInsights(); renderLegend(); renderSel(); S.dirty = true; } }, ['Remove lens'])
+  ]));
+  var chips = el('div', { class: 'chips' });
+  L.targets.slice(0, 40).forEach(function (id) { var n = S.byId.get(id); if (n) chips.appendChild(el('button', { class: 'chip', type: 'button', title: id, onclick: function () { select(id); centerOn(n); } }, [n.label])); });
+  if (L.targets.length > 40) chips.appendChild(el('span', { class: 'chip', text: '+' + (L.targets.length - 40) + ' more' }));
+  p.appendChild(chips);
+  if (L.unmatched.length) p.appendChild(el('span', { class: 'hint', text: 'Not on the map (files Ripple doesn’t read, or outside what was mapped): ' + L.unmatched.slice(0, 12).join(', ') + (L.unmatched.length > 12 ? ' …' : '') }));
+  openSheet(true); $('#side').scrollTop = 0;
+}
+function lensSel(p, n) {
+  var lm = S.lens && S.unit === 'files' ? S.lens.byId.get(n.id) : null;
+  if (!lm) return;
+  p.appendChild(el('span', { class: 'why', style: 'color:' + (LENS_COLOR[lm.mark] || '#B9B3C9') + ';font-size:14px' }, [el('i'), el('span', { style: 'color:var(--text)', text: lensTitle() + ' — ' + LENS_WORD[lm.mark] })]));
+  if (S.lens.kind === 'quantum') {
+    lm.items.slice(0, 8).forEach(function (x) { p.appendChild(el('span', { class: 'hint', text: (x.line ? 'line ' + x.line + ' · ' : '') + x.title + (x.family ? ' (' + x.family + ')' : '') + (x.vulnerable ? ' — quantum-vulnerable' : '') })); });
+    if (lm.items.length > 8) p.appendChild(el('span', { class: 'hint', text: '+' + (lm.items.length - 8) + ' more findings' }));
+  } else {
+    var it = lm.items[0];
+    if (it.node) p.appendChild(el('span', { class: 'hint', text: 'Node: ' + it.node }));
+    if (it.text) p.appendChild(el('div', { class: 'hint', style: 'white-space:pre-wrap;max-height:220px;overflow:auto;border-left:2px solid var(--line);padding-left:8px', text: it.text }));
+  }
+}
+function loadLensFile(file) {
+  var p = $('#insPane');
+  var fail = function (msg) { p.hidden = false; p.innerHTML = ''; p.appendChild(el('h3', { text: 'Couldn’t add that report' })); p.appendChild(el('span', { class: 'hint', text: msg })); openSheet(true); };
+  if (!S.byId || S.unit !== 'files') return fail('Open a repo or a .zip first, then add its report.');
+  if (file.size > 30e6) return fail('That file is over 30 MB — too big to be a report.');
+  file.text().then(function (t) {
+    var lens;
+    try { lens = readLensReport(JSON.parse(t)); } catch (e) { return fail(e instanceof SyntaxError ? 'That file isn’t valid JSON.' : e.message); }
+    var applied = applyLens(lens, S.nodes);
+    S.lens = { kind: lens.kind, tool: lens.tool, byId: applied.byId, targets: applied.targets, unmatched: applied.unmatched };
+    renderInsights(); renderLegend(); renderSel(); S.dirty = true;
+    var card = Array.prototype.find.call(document.querySelectorAll('#insights .ins'), function (c) { return c.title === lensTitle(); });
+    showLens(card);
+  }, function () { fail('Couldn’t read that file.'); });
 }
 
 // ----- health (Phase 2) -----
@@ -2074,6 +2257,7 @@ $('#form').addEventListener('submit', function (e) {
 $('#sample').onclick = function () { run(Promise.resolve({ files: SAMPLE, meta: { name: 'Example: a small web app', ref: 'built-in example — paste your own repo above', kind: 'sample', commits: sampleCommits() } })); };
 $('#sample').click();
 $('#zip').addEventListener('change', function () { if (this.files[0]) run(loadZip(this.files[0])); this.value = ''; });
+$('#lensFile').addEventListener('change', function () { if (this.files[0]) loadLensFile(this.files[0]); this.value = ''; });
 var dragDepth = 0;
 window.addEventListener('dragenter', function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) { dragDepth++; $('#drop').style.display = 'flex'; } });
 window.addEventListener('dragleave', function () { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('#drop').style.display = 'none'; });

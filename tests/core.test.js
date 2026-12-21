@@ -5,10 +5,12 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const script = html.split('<script>\n')[1].split('</script>\n</body>')[0];
 const core = script.split('// ===== CORE START =====')[1].split('// ===== UI =====')[0];
 const R = {};
-new Function('R', core + ';R.buildGraph=buildGraph;R.linkUp=linkUp;R.rippleFrom=rippleFrom;R.SAMPLE=SAMPLE;R.wanted=wanted;R.kindOf=kindOf;R.repoLook=repoLook;R.commitGlow=commitGlow;R.addedTimes=addedTimes;R.DAY=DAY;R.fileHealth=fileHealth;R.repoHealth=repoHealth;R.classifyPurpose=classifyPurpose;R.ghostLinks=ghostLinks;R.fileFunctions=fileFunctions;R.insideGraph=insideGraph;')(R);
+new Function('R', core + ';R.buildGraph=buildGraph;R.linkUp=linkUp;R.rippleFrom=rippleFrom;R.SAMPLE=SAMPLE;R.wanted=wanted;R.kindOf=kindOf;R.repoLook=repoLook;R.commitGlow=commitGlow;R.addedTimes=addedTimes;R.DAY=DAY;R.fileHealth=fileHealth;R.repoHealth=repoHealth;R.classifyPurpose=classifyPurpose;R.ghostLinks=ghostLinks;R.fileFunctions=fileFunctions;R.insideGraph=insideGraph;R.readLensReport=readLensReport;R.applyLens=applyLens;')(R);
 
 let passed = 0;
-function test(name, fn) { try { fn(); passed++; console.log('ok  ', name); } catch (e) { console.error('FAIL', name, '\n     ', e.message); process.exitCode = 1; } }
+const queue = [];
+function test(name, fn) { queue.push([name, fn]); }
+async function runAll() { for (const [name, fn] of queue) { try { await fn(); passed++; console.log('ok  ', name); } catch (e) { console.error('FAIL', name, '\n     ', e.message); process.exitCode = 1; } } }
 const edge = (g, a, b, how) => g.edges.some(e => e.from === a && e.to === b && (!how || e.how === how));
 
 test('sample PWA: imports, workers, CDN, unused deps, missing, runtime loads', () => {
@@ -277,4 +279,89 @@ test('safety: outside code is pinned and the page can only talk to GitHub', () =
   assert(!/<script[^>]+src="(?!https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/)/.test(html.split('<script>\n')[0]), 'no other outside scripts');
 });
 
-console.log('\n' + passed + ' passed' + (process.exitCode ? ', some FAILED' : ''));
+// ---- account listing: every page, private repos with your own token (2026-12-21) ----
+async function listWith(owner, token, routes) {
+  const seen = [];
+  const fakeFetch = (url, opts) => {
+    seen.push({ url, auth: !!(opts && opts.headers && opts.headers.Authorization) });
+    const key = Object.keys(routes).find((k) => url.startsWith(k));
+    const body = key === undefined ? null : routes[key](url);
+    return Promise.resolve({ ok: body !== null, status: body === null ? 404 : 200, headers: { get: () => null }, json: () => Promise.resolve(body), text: () => Promise.resolve('') });
+  };
+  const src = ui.match(/function gh\(url, token, raw\) \{[\s\S]*?\n\}/)[0] + ui.match(/var MAX_ACCOUNT_REPOS[\s\S]*?\nfunction loadAccount/)[0].replace(/\nfunction loadAccount$/, '');
+  const list = new Function('fetch', 'status', src + ';return listAccountRepos;')(fakeFetch, () => {});
+  return { found: await list(owner, token), seen };
+}
+const repos = (n, from, priv) => Array.from({ length: n }, (_, i) => ({ name: 'r' + (from + i), private: !!priv, fork: false, owner: { login: 'altrudev' } }));
+const pages = (all) => (url) => { const p = +new URL(url).searchParams.get('page'); return all.slice((p - 1) * 100, p * 100); };
+
+test('account: all pages are read, not just the first 100', async () => {
+  const { found } = await listWith('altrudev', '', { 'https://api.github.com/users/altrudev/repos': pages(repos(250, 0)) });
+  assert.strictEqual(found.repos.length, 250); assert.strictEqual(found.scope, 'public'); assert.strictEqual(found.capped, false);
+});
+
+test('account: your own token lists private repos too; someone else is public only', async () => {
+  const own = await listWith('altrudev', 'tok', {
+    'https://api.github.com/user/repos': pages(repos(80, 0).concat(repos(60, 80, true))),
+    'https://api.github.com/user': () => ({ login: 'AltruDev' })
+  });
+  assert.strictEqual(own.found.scope, 'all'); assert.strictEqual(own.found.repos.length, 140);
+  assert.strictEqual(own.found.repos.filter((r) => r.private).length, 60);
+  assert(own.seen.every((x) => x.auth), 'token sent with every listing call');
+  const other = await listWith('someone', 'tok', {
+    'https://api.github.com/users/someone/repos': pages(repos(3, 0)),
+    'https://api.github.com/user': () => ({ login: 'altrudev' })
+  });
+  assert.strictEqual(other.found.scope, 'public'); assert.strictEqual(other.found.repos.length, 3);
+});
+
+// ---- lenses (2026-12-21) ----
+const pqReport = (findings) => ({ schema_version: '1.0.0', scanner: { name: 'pqdocket', version: '0.6.0' }, findings });
+const fnd = (path, rel, title) => ({ rule_id: 'PQC-X-001', title: title || 'RSA reference', algorithm_family: 'RSA', quantum_relevance: rel, severity: 'high', evidence: { path, line_start: 3 } });
+
+test('lens: pqdocket report marks quantum-vulnerable files and ripples from them', () => {
+  const g = R.buildGraph(R.SAMPLE); const by = R.linkUp(g);
+  const L = R.readLensReport(pqReport([fnd('js/api/auth.js', 'vulnerable_to_large_scale_shor'), fnd('js/store.js', 'quantum_security_margin_assessment', 'AES'), fnd('certs/root.pem', 'vulnerable_to_large_scale_shor')]));
+  assert.strictEqual(L.kind, 'quantum');
+  const a = R.applyLens(L, g.nodes);
+  assert.strictEqual(a.byId.get('js/api/auth.js').mark, 'quantum');
+  assert.strictEqual(a.byId.get('js/store.js').mark, 'pqc-info');
+  assert.deepStrictEqual(a.targets, ['js/api/auth.js']);
+  assert.deepStrictEqual(a.unmatched, ['certs/root.pem']);
+  assert(R.rippleFrom(a.targets, by).size > 1, 'switching them off reaches dependents');
+});
+
+test('lens: Living Architecture Nodes exports (core, Action, VS Code) give stale / missing / ok', () => {
+  const g = R.buildGraph(R.SAMPLE);
+  const core = R.readLensReport({ generator: 'Living Architecture Nodes Core 0.1.0', sourceNodePairs: [
+    { sourcePath: 'js/app.js', nodePath: 'js/app.node.md', nodeExists: true, dirty: true },
+    { sourcePath: 'js/store.js', nodePath: 'js/store.node.md', nodeExists: false, dirty: false },
+    { sourcePath: 'js/router.js', nodePath: 'js/router.node.md', nodeExists: true, dirty: false }],
+    nodeContents: [{ path: 'js/app.node.md', content: '# app\n<img src=x onerror=alert(1)>' }] });
+  const a = R.applyLens(core, g.nodes);
+  assert.deepStrictEqual(['js/app.js', 'js/store.js', 'js/router.js'].map((id) => a.byId.get(id).mark), ['stale', 'missing', 'ok']);
+  assert.strictEqual(a.byId.get('js/app.js').items[0].text, '# app\n<img src=x onerror=alert(1)>', 'node text kept as plain text');
+  const act = R.readLensReport({ schema: 'living-architecture-nodes-action-diagnostic@0.1.3', check: { missingNodes: [{ sourcePath: 'js/app.js', nodePath: 'js/app.node.md' }], dirtyNodes: [] } });
+  assert.strictEqual(R.applyLens(act, g.nodes).byId.get('js/app.js').mark, 'missing');
+  const vs = R.readLensReport({ tool: 'Living Architecture Nodes VS Code Extension', report: { missingNodes: [], dirtyNodes: [{ sourcePath: 'js/router.js', nodePath: 'js/router.node.md' }] } });
+  assert.strictEqual(R.applyLens(vs, g.nodes).byId.get('js/router.js').mark, 'stale');
+});
+
+test('lens: a report made from a parent folder still lines up', () => {
+  const g = R.buildGraph(R.SAMPLE);
+  const a = R.applyLens(R.readLensReport(pqReport([fnd('myapp/js/api/auth.js', 'vulnerable_to_large_scale_shor'), fnd('myapp/README.md', 'vulnerable_to_large_scale_shor')])), g.nodes);
+  assert(a.byId.has('js/api/auth.js'));
+});
+
+test('lens: hostile or unknown reports fail closed', () => {
+  assert.throws(() => R.readLensReport([]));
+  assert.throws(() => R.readLensReport({ findings: [] }), /isn’t a report/);
+  assert.throws(() => R.readLensReport(null));
+  const L = R.readLensReport(pqReport([null, 5, { evidence: 'x' }, { evidence: { path: 7 } }, fnd('../../etc/passwd', 'vulnerable_to_large_scale_shor'), fnd('__proto__', 'vulnerable_to_large_scale_shor'), fnd('a'.repeat(5000), 'vulnerable_to_large_scale_shor')]));
+  assert.deepStrictEqual(Object.keys(L.files).sort(), ['__proto__', 'etc/passwd'].sort());
+  assert.strictEqual(({}).vulnerable, undefined);
+  const many = R.readLensReport(pqReport(Array.from({ length: 60000 }, (_, i) => fnd('f' + i + '.js', 'vulnerable_to_large_scale_shor'))));
+  assert.strictEqual(Object.keys(many.files).length, 50000, 'capped');
+});
+
+runAll().then(() => console.log('\n' + passed + ' passed' + (process.exitCode ? ', some FAILED' : '')));

@@ -63,6 +63,35 @@ function fakeAccount() {
   await pg.evaluate(() => { S.removed.clear(); setRemoved('__none__', false); backToFiles(); });
   ok(await pg.evaluate(() => S.unit === 'files'), '← All files goes back');
 
+  // 2b. Lenses: a pqdocket scan and a Living Architecture Nodes export dropped on the example map
+  const os = require('os');
+  const pqFile = path.join(os.tmpdir(), 'ripple-pq-' + process.pid + '.json'), lanFile = path.join(os.tmpdir(), 'ripple-lan-' + process.pid + '.json');
+  fs.writeFileSync(pqFile, JSON.stringify({ schema_version: '1.0.0', scanner: { name: 'pqdocket', version: '0.6.0' }, findings: [
+    { rule_id: 'PQC-SIG-001', title: '<b>RSA</b> signature', algorithm_family: 'RSA', quantum_relevance: 'vulnerable_to_large_scale_shor', severity: 'high', evidence: { path: 'js/api/auth.js', line_start: 2 } },
+    { rule_id: 'PQC-SYM-001', title: 'AES reference', algorithm_family: 'AES', quantum_relevance: 'quantum_security_margin_assessment', severity: 'info', evidence: { path: 'js/store.js', line_start: 1 } },
+    { rule_id: 'PQC-SIG-001', title: 'RSA key file', algorithm_family: 'RSA', quantum_relevance: 'vulnerable_to_large_scale_shor', severity: 'high', evidence: { path: 'certs/root.pem', line_start: 1 } }] }));
+  fs.writeFileSync(lanFile, JSON.stringify({ generator: 'Living Architecture Nodes Core 0.1.0', sourceNodePairs: [
+    { sourcePath: 'js/app.js', nodePath: 'js/app.node.md', nodeExists: true, dirty: true },
+    { sourcePath: 'js/store.js', nodePath: 'js/store.node.md', nodeExists: false },
+    { sourcePath: 'js/router.js', nodePath: 'js/router.node.md', nodeExists: true, dirty: false }],
+    nodeContents: [{ path: 'js/app.node.md', content: '# app\n<img src=x onerror="window.__xss=1">' }] }));
+  await pg.setInputFiles('#lensFile', pqFile); await pg.waitForTimeout(400);
+  const q = await pg.evaluate(() => { const r = { kind: S.lens && S.lens.kind, targets: S.lens.targets.slice(), unmatched: S.lens.unmatched.length, pane: !document.getElementById('insPane').hidden && document.getElementById('insPane').textContent };
+    const b = Array.from(document.querySelectorAll('#insPane button')).find(x => x.textContent === 'Switch them all off'); b.click();
+    r.reach = S.depth.size; select('js/api/auth.js'); r.sel = document.getElementById('selPane').textContent; r.html = document.getElementById('selPane').innerHTML.includes('<b>RSA'); return r; });
+  ok(q.kind === 'quantum' && q.targets.join() === 'js/api/auth.js' && q.unmatched === 1, 'quantum lens: vulnerable file ringed, key file outside the map listed');
+  ok(q.reach > 1 && /Switch them all off|Bring them back/.test(await pg.evaluate(() => document.getElementById('insPane').textContent)), 'quantum lens: switching them all off ripples (' + q.reach + ' reached)');
+  ok(/line 2 · <b>RSA<\/b> signature/.test(q.sel) && !q.html, 'quantum lens: findings shown as plain text');
+  await pg.evaluate(() => { S.removed.clear(); setRemoved('__none__', false); });
+  await pg.setInputFiles('#lensFile', lanFile); await pg.waitForTimeout(400);
+  const n2 = await pg.evaluate(() => { select('js/app.js'); return { kind: S.lens.kind, marks: ['js/app.js', 'js/store.js', 'js/router.js'].map(id => S.lens.byId.get(id).mark).join(), text: document.getElementById('selPane').textContent.includes('onerror'), xss: !!window.__xss, imgs: document.querySelectorAll('#selPane img').length, card: Array.from(document.querySelectorAll('#insights .ins')).some(c => /NodeKeeper lens/.test(c.textContent)) }; });
+  ok(n2.kind === 'nodes' && n2.marks === 'stale,missing,ok' && n2.card, 'NodeKeeper lens: stale / missing / up to date');
+  ok(n2.text && !n2.xss && !n2.imgs, 'NodeKeeper lens: node text shown as text, never as HTML');
+  await pg.setInputFiles('#lensFile', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') }); await pg.waitForTimeout(300);
+  ok(await pg.evaluate(() => /isn’t a report Ripple knows/.test(document.getElementById('insPane').textContent) && S.lens.kind === 'nodes'), 'unknown report: clear message, current lens kept');
+  await pg.evaluate(() => { Array.from(document.querySelectorAll('#insPane button, #insights .ins')).forEach(() => {}); S.lens = null; renderInsights(); renderLegend(); });
+  fs.unlinkSync(pqFile); fs.unlinkSync(lanFile);
+
   // 3. Account: purpose groups, health, suggested links, frame time
   await loadAccount(pg); await pg.waitForTimeout(2500);
   const s3 = await pg.evaluate(() => {
@@ -83,6 +112,8 @@ function fakeAccount() {
     await chk('example');
     await pg.evaluate(() => select('js/store.js')); await chk('example, file selected');
     await pg.evaluate(() => document.querySelector('.ins').click()); await chk('example, insight open');
+    await pg.evaluate(() => { const L = readLensReport({ scanner: { name: 'pqdocket', version: 't' }, findings: ['js/api/auth.js', 'js/store.js', 'js/app.js'].map(p => ({ title: 'RSA', quantum_relevance: 'vulnerable_to_large_scale_shor', evidence: { path: p, line_start: 1 } })) }); const a = applyLens(L, S.nodes); S.lens = { kind: L.kind, tool: L.tool, byId: a.byId, targets: a.targets, unmatched: Array.from({ length: 30 }, (_, i) => 'not/on/map/file-' + i + '.pem') }; renderInsights(); renderLegend(); showLens(null); select('js/api/auth.js'); }); await chk('example, lens open + file selected');
+    await pg.evaluate(() => { S.lens = null; renderInsights(); renderLegend(); });
     await pg.evaluate(() => lookInside(S.byId.get('js/ui/render.js'))); await pg.waitForTimeout(200); await pg.evaluate(() => select('fn:render')); await chk('inside a file, function selected');
     await loadAccount(pg); await pg.waitForTimeout(1200); await chk('account');
     await pg.evaluate(() => select('repo:gaze-0')); await chk('account, repo selected');

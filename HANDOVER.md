@@ -59,6 +59,7 @@ Pure functions, no DOM — `tests/core.test.js` loads this section straight out 
 | Meaning (Ph 3) | `PURPOSES` word lists, `classifyPurpose(name, desc, topics, readme)` → `{ label, words }` |
 | Ghost links (Ph 4) | `ghostLinks(items, linked)` — TF-IDF cosine + shared deps + family → `[{ a, b, score, why }]` |
 | Inside a file (Ph 5) | `fileFunctions(path, src)` → defs with body extents; `insideGraph(path, src, outFiles, inFiles)` → graph of functions |
+| Lenses | `readLensReport(json)` (pqdocket scan / Living Architecture Nodes export → per-file items, strict shapes, capped, null-prototype maps), `applyLens(lens, nodes)` → `{ byId, targets, unmatched }` |
 
 ### UI (after `// ===== UI =====`)
 - **State:** one object `S` (nodes, edges, view, selection, removed set, time, ghosts, health, `unit` = `repos` / `files` / `functions`).
@@ -72,8 +73,8 @@ Node shape (both modes): `{ id, kind: 'file'|'package', sub, label, group, inn, 
 
 ## 5. Testing — every change
 
-1. `node tests/core.test.js` — 22 tests (incl. 7 safety guards: CSP, JSZip SRI, text-only rendering, token, size/file caps, link check, linear-time Go reader), must all pass.
-2. `node tests/browser.check.js` — 13 checks: example map, time, health, inside view + ripple, account groups/links/health, frame time < 16 ms, and **no page scroll across 40 states** (4 window sizes × selected / insight open / inside a file / time moved back). Needs Playwright + Chromium wherever you run it (on the VPS: `playwright-core` with Chromium in `~/.cache/ms-playwright`).
+1. `node tests/core.test.js` — 28 tests (incl. 7 safety guards: CSP, JSZip SRI, text-only rendering, token, size/file caps, link check, linear-time Go reader), must all pass.
+2. `node tests/browser.check.js` — 19 checks (incl. both lenses and an unknown report): example map, time, health, inside view + ripple, account groups/links/health, frame time < 16 ms, and **no page scroll across 40 states** (4 window sizes × selected / insight open / inside a file / time moved back). Needs Playwright + Chromium wherever you run it (on the VPS: `playwright-core` with Chromium in `~/.cache/ms-playwright`).
 3. After deploying, a **real-data check** on the live page (VPS, `~/claude-scratch/pw/`): `ripple-settle.js` (altrudev account, waits for the layout to settle), `ripple-ghost.js`, `ripple-inside.js` (Lullwire-Relay → relay.go), `ripple-time.js` (+ PWX). These spend the VPS IP's GitHub allowance (~60 unauthenticated calls/hour): account map = 1 call, repo map ≈ 4.
 
 Always check the *busy* states, not just the empty map — the v0.7.1 scroll bug only showed with a long details panel open.
