@@ -41,9 +41,22 @@ function fakeAccount() {
 (async () => {
   const b = await pw.chromium.launch({ executablePath: findChrome() });
   const errs = [];
-  const open = async (w, h) => { const pg = await b.newPage({ viewport: { width: w, height: h } }); pg.on('pageerror', e => errs.push(e.message)); await pg.goto(target); await pg.waitForTimeout(1200); return pg; };
+  const open = async (w, h, opts = {}) => { const pg = await b.newPage({ viewport: { width: w, height: h } }); pg.on('pageerror', e => errs.push(e.message)); await pg.goto(target); await pg.waitForTimeout(1200); if (!opts.keepExample) { await pg.evaluate(() => run(Promise.resolve({ files: SAMPLE, meta: { name: 'Test web app', ref: 'test fixture', kind: 'sample', commits: sampleCommits() } }))); await pg.waitForTimeout(600); } return pg; };
   const noScroll = pg => pg.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
   const loadAccount = pg => pg.evaluate(src => { const repos = eval(src)(); run(Promise.resolve({ graph: buildAccountGraph('test', repos), meta: { name: 'test', ref: '40 repos', kind: 'account', owner: 'test' } })); }, '(' + fakeAccount.toString() + ')');
+
+  // 0. The page opens on a saved copy of a real GitHub repo, with its real history, and no GitHub calls
+  {
+    const calls = [];
+    const p0 = await b.newPage({ viewport: { width: 1366, height: 768 } }); p0.on('pageerror', e => errs.push(e.message));
+    p0.on('request', r => { if (/github(usercontent)?\.com/.test(r.url())) calls.push(r.url()); });
+    await p0.goto(target); await p0.waitForTimeout(1500);
+    const e0 = await p0.evaluate(() => ({ name: S.meta.name, files: S.nodes.filter(n => n.kind === 'file').length, links: S.edges.length, time: !document.getElementById('timebar').hidden, commits: (S.meta.commits || []).length, url: document.getElementById('url').value }));
+    ok(/^[\w.-]+\/[\w.-]+$/.test(e0.name) && e0.files > 10 && e0.links > 10, 'opens on a real repo: ' + e0.name + ' (' + e0.files + ' files, ' + e0.links + ' links)');
+    ok(e0.time && e0.commits > 5 && e0.url === 'github.com/' + e0.name, 'real commit history in the time bar, repo address in the box');
+    ok(calls.length === 0, 'first visit makes no GitHub calls' + (calls.length ? ': ' + calls[0] : ''));
+    await p0.close();
+  }
 
   // 1. Example map + time + health
   let pg = await open(1366, 768);
