@@ -182,6 +182,21 @@ body.has-map #status{margin:0;flex-basis:100%}
 .handle{display:none}
 .insdetail .chips{display:flex;flex-wrap:wrap;gap:6px}
 .foot{margin:0}
+@media (max-height:520px){
+  .wrap{padding:6px 10px;gap:6px}
+  body.has-map .bar .top{display:none}
+  body.has-map .start{padding:4px 6px}
+  body.has-map .start .field,body.has-map .start .btn,body.has-map details summary{min-height:34px;padding-top:4px;padding-bottom:4px}
+  .intro{display:none}
+  .repohead h2{font-size:15px}
+  .repohead span{display:none}
+  .ins{padding:5px 10px;min-width:140px}
+  .ins .k{font-size:10px}
+  .ins .v{font-size:15px}
+  .ins .d{display:none}
+  .legend{display:none}
+  .side{flex-basis:300px}
+}
 @media (max-width:760px){
   .wrap{padding:8px;gap:8px}
   .intro h1{font-size:13px}
@@ -189,8 +204,20 @@ body.has-map #status{margin:0;flex-basis:100%}
   body.has-map .bar{gap:8px}
   body.has-map .bar .top{display:none}
   body.has-map .start{padding:6px}
-  body.has-map .start .btn.ghost{display:none !important}
-  body.has-map details{display:none}
+  /* phone: the URL bar on one row, then zip / sample / token as one compact row (all still reachable) */
+  body.has-map .start{flex-wrap:wrap;gap:6px}
+  body.has-map .start form{display:contents}
+  body.has-map .start .field{flex:1 1 calc(100% - 110px);min-width:0}
+  body.has-map .start .btn.primary{white-space:nowrap;flex:none}
+  body.has-map .start .btn.ghost{min-height:34px;padding:4px 10px;font-size:13px;flex:1 1 28%;justify-content:center;white-space:nowrap}
+  body.has-map .start .btn.ghost:first-of-type{margin-left:0}
+  body.has-map details{flex:1 1 28%;display:block}
+  body.has-map details summary{min-height:34px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:var(--panel2);border:1px solid var(--line)}
+  body.has-map details[open]{position:static;flex:1 1 100%;width:auto;padding:6px;border-radius:10px;order:4}
+  body.has-map details[open] #token{width:100%;margin-top:6px}
+  body.has-map .start .field{order:0} body.has-map .start .btn.primary{order:1}
+  body.has-map .start .btn.ghost,body.has-map .start label.btn,body.has-map details{order:2}
+  body.has-map #status{order:3}
   .repohead h2{font-size:16px}
   .repohead span{display:none}
   .repohead .seg span{display:none}
@@ -239,7 +266,7 @@ body.has-map #status{margin:0;flex-basis:100%}
   </section>
   </div>
   <div class="intro">
-    <h1>Paste a repo <span>or a whole account</span>. Switch something off. Watch what breaks.</h1>
+    <h1>Paste a repo<span> or a whole account</span>. Switch something off. Watch what breaks.</h1>
     <ul class="langs" aria-label="Languages Ripple reads">
       <li class="lab">Reads</li><li>JavaScript</li><li>TypeScript</li><li>Python</li><li>Go</li><li>Rust</li><li>Java</li><li>Kotlin</li><li>Scala</li><li>C</li><li>C++</li><li>C#</li><li>PHP</li><li>Ruby</li><li>Swift</li><li>Dart</li><li>Lua</li><li>Solidity</li><li>GDScript</li><li>Shell</li><li>HTML</li><li>CSS</li><li>Vue</li><li>Svelte</li><li class="also">+ workflows · YAML · Dockerfiles · Markdown · Godot scenes · manifests</li>
     </ul>
@@ -1457,7 +1484,8 @@ function fit() {
   S.nodes.forEach(function (n) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); });
   if (S.unit === 'repos') y0 -= 34;
   var lgH = $('#legend').offsetHeight, bh = (S.time ? (W < 500 ? 64 : 58) : 0) + (lgH ? lgH + 6 : 0), h = H - bh;
-  var k = Math.min(W / (x1 - x0 + 120), h / (y1 - y0 + 140), 2.2);
+  h = Math.max(h, H * 0.5, 40); // a very short map (phone on its side) must never give a zero or negative scale
+  var k = Math.max(0.05, Math.min(W / (x1 - x0 + 120), h / (y1 - y0 + 140), 2.2));
   S.view.k = k; S.view.x = W / 2 - (x0 + x1) / 2 * k; S.view.y = h / 2 - (y0 + y1) / 2 * k; S.fitK = k;
 }
 function shapePath(n) {
@@ -2257,6 +2285,7 @@ $('#form').addEventListener('submit', function (e) {
 $('#sample').onclick = function () { run(Promise.resolve({ files: SAMPLE, meta: { name: 'Example: a small web app', ref: 'built-in example — paste your own repo above', kind: 'sample', commits: sampleCommits() } })); };
 $('#sample').click();
 $('#zip').addEventListener('change', function () { if (this.files[0]) run(loadZip(this.files[0])); this.value = ''; });
+if (window.matchMedia && matchMedia('(max-width:760px)').matches) $('#url').placeholder = 'github.com/owner/repo or /owner';
 $('#lensFile').addEventListener('change', function () { if (this.files[0]) loadLensFile(this.files[0]); this.value = ''; });
 var dragDepth = 0;
 window.addEventListener('dragenter', function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) { dragDepth++; $('#drop').style.display = 'flex'; } });

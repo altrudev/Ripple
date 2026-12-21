@@ -121,6 +121,14 @@ function fakeAccount() {
     await pg.evaluate(() => { const r = document.getElementById('trange'); r.value = 300; r.dispatchEvent(new Event('input')); }); await chk('account, time moved back');
     await pg.close();
   }
+  // Phone held sideways: the map keeps real height and nothing throws (2026-12-21: it collapsed to 30 px and drew negative circles)
+  pg = await open(854, 384);
+  const side = await pg.evaluate(() => ({ h: document.getElementById('stage').getBoundingClientRect().height, zip: document.querySelector('label[for=zip]').getBoundingClientRect().width > 0, scroll: document.scrollingElement.scrollHeight - innerHeight }));
+  ok(side.h > 150 && side.zip && side.scroll <= 0, 'phone on its side: map ' + Math.round(side.h) + ' px tall, zip/sample/token reachable');
+  await pg.close();
+  pg = await open(384, 854);
+  ok(await pg.evaluate(() => ['label[for=zip]', '#sample', 'details summary'].every(q => { const r = document.querySelector(q).getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })), 'phone upright: zip, sample and token buttons shown');
+  await pg.close();
   ok(!scrolled.length, 'page never scrolls (' + states + ' states)' + (scrolled.length ? ': ' + scrolled.join('; ') : ''));
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
 
