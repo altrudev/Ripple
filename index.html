@@ -249,7 +249,7 @@ body.has-map #status{margin:0;flex-basis:100%}
   <section class="card start" aria-label="Choose a repo">
     <form id="form" class="row">
       <label class="sr" for="url">GitHub repo URL</label>
-      <input id="url" class="field" placeholder="github.com/owner/repo — or github.com/owner for all their repos" autocomplete="off" spellcheck="false">
+      <input id="url" class="field" placeholder="github.com/owner/repo — or github.com/owner for all their repos" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url" enterkeyhint="go">
       <button class="btn primary" type="submit">Map it</button>
       <span class="or">or</span>
       <label class="btn ghost" for="zip" style="display:inline-flex;align-items:center">Open a .zip</label>
@@ -1139,8 +1139,8 @@ function status(msg, pct, err) {
   if (pct != null) st.querySelector('.pbar i').style.width = Math.round(pct * 100) + '%';
 }
 function parseRepo(str) {
-  var s = str.trim().replace(/\.git$/, '').replace(/^https?:\/\//, '').replace(/^www\./, '');
-  s = s.replace(/^github\.com\//, '');
+  var s = str.trim().replace(/\.git$/i, '').replace(/^https?:\/\//i, '').replace(/^www\./i, '');
+  s = s.replace(/^github\.com\//i, ''); // phone keyboards capitalise the first letter: “Github.com/…”
   var p = s.split('/').filter(Boolean);
   var okName = function (x) { return /^[\w.-]+$/.test(x) && x !== '.' && x !== '..'; };
   if (p.length < 1 || !okName(p[0])) return null;
@@ -1288,7 +1288,10 @@ function listAccountRepos(owner, token) {
     var all = [];
     var page = function (n) {
       status('Finding ' + owner + '’s repos… page ' + n, 0.03);
-      return gh(base + '&page=' + n, token).then(function (list) {
+      return gh(base + '&page=' + n, token).catch(function (e) {
+        if (/not found/i.test(e.message)) throw new Error('GitHub has no account called “' + owner + '”. Check the spelling.');
+        throw e;
+      }).then(function (list) {
         if (!Array.isArray(list)) throw new Error('GitHub sent an unexpected answer.');
         all = all.concat(list);
         if (list.length === 100 && all.length < MAX_ACCOUNT_REPOS) return page(n + 1);

@@ -257,6 +257,8 @@ test('safety: links that would change the GitHub API path are refused', () => {
   assert.deepStrictEqual(parseRepo('https://github.com/altrudev/Ripple'), { owner: 'altrudev', repo: 'Ripple', branch: null });
   assert.deepStrictEqual(parseRepo('github.com/altrudev'), { owner: 'altrudev', repo: null, branch: null });
   assert.deepStrictEqual(parseRepo('github.com/a/b/tree/dev/x'), { owner: 'a', repo: 'b', branch: 'dev/x' });
+  assert.deepStrictEqual(parseRepo('Github.com/altrudev'), { owner: 'altrudev', repo: null, branch: null }, 'phone keyboard capital G');
+  assert.deepStrictEqual(parseRepo('HTTPS://WWW.GitHub.com/altrudev/Ripple'), { owner: 'altrudev', repo: 'Ripple', branch: null });
 });
 
 test('safety: repo text only reaches the page as text', () => {
