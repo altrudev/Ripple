@@ -14,4 +14,4 @@ Helpful to include: what you did, what happened, and the browser you used. You'l
 - Anything that exposes or stores the GitHub token
 - Anything that makes the page hang or crash on crafted input
 
-The safety tests in `tests/core.test.js` cover the Content Security Policy, the pinned zip reader, text-only rendering, token handling and hostile input.
+The safety tests in `tests/core.test.js` cover the Content Security Policy (inline script allowed only by its SHA-256 hash), the pinned zip reader, text-only rendering, token handling, GitHub link checks and hostile input. They run on every push (`.github/workflows/test.yml`). `tests/browser.check.js` adds a real-browser check that the policy refuses nothing the page needs and that a slow earlier load can't replace a newer map.
