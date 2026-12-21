@@ -146,6 +146,33 @@ function fakeAccount() {
     await pg.evaluate(() => { const r = document.getElementById('trange'); r.value = 300; r.dispatchEvent(new Event('input')); }); await chk('account, time moved back');
     await pg.close();
   }
+  // 5. Safety in a real browser (2026-12-21 audit): the CSP lets everything the page needs run, the
+  // page's own fonts load, and a slow earlier load can't replace a newer one. GitHub is faked here.
+  {
+    const csp = [], seen = [];
+    const p5 = await b.newPage({ viewport: { width: 1366, height: 768 } }); p5.on('pageerror', e => errs.push(e.message));
+    p5.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) csp.push(m.text().slice(0, 160)); });
+    await p5.route(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//, async route => {
+      const u = new URL(route.request().url()), slow = u.pathname.indexOf('/repos/t/slow') === 0;
+      seen.push(u.pathname); if (slow) await new Promise(r => setTimeout(r, 1500));
+      const j = o => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'x-ratelimit-remaining': '4000' }, body: JSON.stringify(o) });
+      if (u.host === 'raw.githubusercontent.com') return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: 'export const a = 1;' });
+      if (/\/git\/trees\//.test(u.pathname)) return j({ sha: 'b'.repeat(40), truncated: false, tree: [{ path: 'a.js', type: 'blob', size: 20 }, { path: 'b.js', type: 'blob', size: 20 }] });
+      if (/\/commits$/.test(u.pathname)) return j([]);
+      return j({ default_branch: 'main' });
+    });
+    await p5.goto(target); await p5.waitForTimeout(1500);
+    const f5 = await p5.evaluate(() => document.fonts.ready.then(() => ['DM Sans', 'Syne'].map(f => Array.from(document.fonts).some(x => x.family.replace(/"/g, '') === f && x.status === 'loaded'))));
+    ok(f5[0] && f5[1], 'the page\'s own fonts load (DM Sans, Syne)');
+    await p5.fill('#url', 'github.com/t/slow'); await p5.press('#url', 'Enter'); await p5.waitForTimeout(200);
+    await p5.fill('#url', 'github.com/t/fast'); await p5.press('#url', 'Enter');
+    await p5.waitForFunction(() => S.meta && S.meta.name === 't/fast', null, { timeout: 10000 });
+    await p5.waitForTimeout(6000); // the slow load finishes in here
+    const r5 = await p5.evaluate(() => ({ name: S.meta.name, status: getComputedStyle(document.getElementById('status')).display }));
+    ok(seen.filter(x => /\/repos\/t\/slow\/commits/.test(x)).length === 1 && r5.name === 't/fast' && r5.status === 'none', 'a slower earlier load can\'t replace the newer map or bring back its progress bar (map: ' + r5.name + ', status bar: ' + r5.status + ')');
+    ok(!csp.length, 'no Content-Security-Policy refusals' + (csp.length ? ': ' + csp[0] : ''));
+    await p5.close();
+  }
   // Phone held sideways: the map keeps real height and nothing throws (2026-12-21: it collapsed to 30 px and drew negative circles)
   pg = await open(854, 384);
   const side = await pg.evaluate(() => ({ h: document.getElementById('stage').getBoundingClientRect().height, zip: document.querySelector('label[for=zip]').getBoundingClientRect().width > 0, scroll: document.scrollingElement.scrollHeight - innerHeight }));

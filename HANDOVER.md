@@ -73,8 +73,9 @@ Node shape (both modes): `{ id, kind: 'file'|'package', sub, label, group, inn, 
 
 ## 5. Testing — every change
 
-1. `node tests/core.test.js` — 31 tests (incl. 7 safety guards: CSP, JSZip SRI, text-only rendering, token, size/file caps, link check, linear-time Go reader), must all pass.
-2. `node tests/browser.check.js` — 29 checks (incl. both lenses, an unknown report, and the attention export downloads): example map, time, health, inside view + ripple, account groups/links/health, frame time < 16 ms, and **no page scroll across 40 states** (4 window sizes × selected / insight open / inside a file / time moved back). Needs Playwright + Chromium wherever you run it (on the VPS: `playwright-core` with Chromium in `~/.cache/ms-playwright`).
+1. `node tests/core.test.js` — 41 tests (incl. safety guards: CSP script hash, in-page fonts, JSZip SRI, text-only rendering, token custody run against the real loaders with a fake GitHub, size/file caps, link checks, GitHub error wording, newest-load-wins, linear-time Go reader), must all pass. Also runs in GitHub Actions on every push.
+   - **After ANY edit to the inline script: `node tools/csp-hash.js`** — the CSP allows the script only by its SHA-256 hash; a stale hash blanks the page. `--check` is in CI and in the core tests.
+2. `node tests/browser.check.js` — 32 checks (incl. a fake-GitHub race: slow load then fast load, the fast map must stay; no CSP refusals; in-page fonts load) (incl. both lenses, an unknown report, and the attention export downloads): example map, time, health, inside view + ripple, account groups/links/health, frame time < 16 ms, and **no page scroll across 40 states** (4 window sizes × selected / insight open / inside a file / time moved back). Needs Playwright + Chromium wherever you run it (on the VPS: `playwright-core` with Chromium in `~/.cache/ms-playwright`).
 3. After deploying, a **real-data check** on the live page (VPS, `~/claude-scratch/pw/`): `ripple-settle.js` (altrudev account, waits for the layout to settle), `ripple-ghost.js`, `ripple-inside.js` (Lullwire-Relay → relay.go), `ripple-time.js` (+ PWX). These spend the VPS IP's GitHub allowance (~60 unauthenticated calls/hour): account map = 1 call, repo map ≈ 4.
 
 Always check the *busy* states, not just the empty map — the v0.7.1 scroll bug only showed with a long details panel open.
@@ -84,13 +85,13 @@ Always check the *busy* states, not just the empty map — the v0.7.1 scroll bug
 1. Tests (§5) pass.
 2. Commit + push to `main`.
 3. On the VPS: `git pull` in `~/Ripple`, re-run `node tests/core.test.js`.
-4. Back up the live file with a timestamp, upload `index.html`, then confirm the live page's SHA-256 equals the local file's. Exact host, alias, paths and backup folder: the private ops note.
+4. Back up the live file (and the folder's `.htaccess`) with a timestamp, upload `index.html` (and `deploy/ripple.htaccess` as `.htaccess` if it changed), then confirm the live page's SHA-256 equals the local file's. Exact host, alias, paths and backup folder: the private ops note.
 5. Real-data check on the live page.
 6. Update `ROADMAP.md` (status table + the phase heading) and this file.
 
 ## 7. Working rules (from the owner)
 
-- One `index.html`, vanilla JS, no build step, no frameworks. CDN only for JSZip. cPanel/Apache static hosting.
+- One `index.html`, vanilla JS, no build step, no frameworks. CDN only for JSZip; fonts are embedded (base64, OFL, see NOTICE). cPanel/Apache static hosting. Live response headers (framing, nosniff) are in `deploy/ripple.htaccess` → the ripple folder's `.htaccess` on the host.
 - **The tool fits the window — the page never scrolls.** Only side panels scroll inside. Phones: full map + bottom sheet.
 - Simple on the surface, detail on demand. A visitor with no training should get the map in 5 seconds. Plain language, no jargon in the UI.
 - Every judgment the tool makes shows its reason (rings, purpose, suggested links). If something can't be known, say so instead of guessing.

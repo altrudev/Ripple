@@ -1,0 +1,10 @@
+# Live copy: altru.dev ~/altru.dev/assets/labs/ripple/.htaccess (served at /apps/ripple/try).
+# Headers a <meta> CSP can't set: only altru.dev may frame the tool; no MIME sniffing.
+<IfModule mod_headers.c>
+<Files "index.html">
+Header set Cache-Control "no-cache"
+Header set X-Frame-Options "SAMEORIGIN"
+Header set Content-Security-Policy "frame-ancestors 'self'"
+Header set X-Content-Type-Options "nosniff"
+</Files>
+</IfModule>

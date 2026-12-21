@@ -39,7 +39,7 @@ Every judgment shows its reason. When something can't be known from the code, Ri
 
 ## Privacy
 
-Ripple runs entirely in your browser. It has no server, no account and no tracking. The page only connects to GitHub (`api.github.com`, `raw.githubusercontent.com`), and a Content Security Policy enforces that. The page also loads its zip reader from cdnjs (pinned with an integrity hash) and its fonts from Google Fonts. An optional GitHub token stays in memory for that tab and is never stored.
+Ripple runs entirely in your browser. It has no server, no account and no tracking. The page only connects to GitHub (`api.github.com`, `raw.githubusercontent.com`), and a Content Security Policy enforces that. The page also loads its zip reader from cdnjs (pinned with an integrity hash). An optional GitHub token stays in memory for that tab and is never stored.
 
 ## How it compares
 
