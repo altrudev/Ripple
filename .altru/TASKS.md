@@ -11,6 +11,6 @@
 - [x] 8. F2 core tests for token custody (behavioural) and file cap - check: mutants M4, M9 caught
 - [x] 9. F3 GitHub Action for core tests - check: run passes on GitHub
 - [x] 10. F5 live headers in assets/labs/ripple/.htaccess - check: curl -I
-- [ ] 11. Deploy + verify live, update HANDOVER/STATE
+- [x] 11. Deploy + verify live, update HANDOVER/STATE
 
 ## Backlog
