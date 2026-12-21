@@ -2295,7 +2295,7 @@ $('#sample').onclick = function () {
   run(Promise.resolve({ files: EXAMPLE.files, meta: { name: EXAMPLE.repo, ref: 'saved copy from ' + EXAMPLE.savedAt + ' — press Map it for the live repo, or paste your own', url: 'https://github.com/' + EXAMPLE.repo, kind: 'sample', commits: exampleCommits() } }));
 };
 $('#sample').click();
-$('#zip').addEventListener('change', function () { if (this.files[0]) run(loadZip(this.files[0])); this.value = ''; });
+$('#zip').addEventListener('change', function () { if (this.files[0]) { $('#url').value = ''; run(loadZip(this.files[0])); } this.value = ''; });
 if (window.matchMedia && matchMedia('(max-width:760px)').matches) $('#url').placeholder = 'github.com/owner/repo or /owner';
 $('#lensFile').addEventListener('change', function () { if (this.files[0]) loadLensFile(this.files[0]); this.value = ''; });
 var dragDepth = 0;
