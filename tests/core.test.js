@@ -5,7 +5,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const script = html.split('<script>\n')[1].split('</script>\n</body>')[0];
 const core = script.split('// ===== CORE START =====')[1].split('// ===== UI =====')[0];
 const R = {};
-new Function('R', core + ';R.buildGraph=buildGraph;R.linkUp=linkUp;R.rippleFrom=rippleFrom;R.SAMPLE=SAMPLE;R.wanted=wanted;R.kindOf=kindOf;R.repoLook=repoLook;R.commitGlow=commitGlow;R.addedTimes=addedTimes;R.DAY=DAY;R.fileHealth=fileHealth;R.repoHealth=repoHealth;R.classifyPurpose=classifyPurpose;R.ghostLinks=ghostLinks;R.fileFunctions=fileFunctions;R.insideGraph=insideGraph;R.readLensReport=readLensReport;R.applyLens=applyLens;')(R);
+new Function('R', core + ';R.buildGraph=buildGraph;R.linkUp=linkUp;R.rippleFrom=rippleFrom;R.SAMPLE=SAMPLE;R.wanted=wanted;R.kindOf=kindOf;R.repoLook=repoLook;R.commitGlow=commitGlow;R.addedTimes=addedTimes;R.DAY=DAY;R.fileHealth=fileHealth;R.repoHealth=repoHealth;R.classifyPurpose=classifyPurpose;R.ghostLinks=ghostLinks;R.fileFunctions=fileFunctions;R.insideGraph=insideGraph;R.readLensReport=readLensReport;R.applyLens=applyLens;R.attentionFix=attentionFix;R.attentionMarkdown=attentionMarkdown;R.attentionCsv=attentionCsv;R.attentionBrief=attentionBrief;R.exportName=exportName;')(R);
 
 let passed = 0;
 const queue = [];
@@ -364,6 +364,40 @@ test('lens: hostile or unknown reports fail closed', () => {
   assert.strictEqual(({}).vulnerable, undefined);
   const many = R.readLensReport(pqReport(Array.from({ length: 60000 }, (_, i) => fnd('f' + i + '.js', 'vulnerable_to_large_scale_shor'))));
   assert.strictEqual(Object.keys(many.files).length, 50000, 'capped');
+});
+
+test('attention export: repo fixes link to the right GitHub pages', () => {
+  const it = { id: 'repo:x', label: 'x', level: 'warn', why: 'No README · no description · no license · 12 open issues/PRs', reach: 0, breaks: [], repo: { url: 'https://github.com/altrudev/x', branch: 'dev' } };
+  const fx = R.attentionFix(it, { name: 'altrudev', kind: 'account' }, 'repos');
+  assert.deepStrictEqual(fx.map(f => f.link), ['https://github.com/altrudev/x/new/dev?filename=README.md', 'https://github.com/altrudev/x', 'https://github.com/altrudev/x/community/license/new?branch=dev', 'https://github.com/altrudev/x/issues']);
+  const bad = R.attentionFix({ ...it, repo: { url: 'javascript:alert(1)' } }, {}, 'repos');
+  assert(bad.every(f => !f.link), 'only github.com links are offered');
+});
+
+test('attention export: file links only for GitHub sources, pinned to the commit', () => {
+  const it = { id: 'src/a b.js', label: 'src/a b.js', level: 'warn', why: '5 files rely on it and no test touches it', reach: 5, breaks: ['x.js'] };
+  const gh = R.attentionFix(it, { name: 'o/r', kind: 'github', url: 'https://github.com/o/r', commit: 'abc1234def' }, 'files');
+  assert.strictEqual(gh[0].link, 'https://github.com/o/r/blob/abc1234def/src/a%20b.js');
+  assert(/a break would reach 5 files/.test(gh[0].fix));
+  assert.strictEqual(R.attentionFix(it, { name: 'z', kind: 'zip' }, 'files')[0].link, '');
+});
+
+test('attention export: checklist, spreadsheet and brief carry every item safely', () => {
+  const items = Array.from({ length: 55 }, (_, i) => ({ id: 'f' + i + '.js', label: 'f' + i + '.js', level: 'warn', why: (i + 3) + ' files rely on it and no test touches it', reach: i + 3, breaks: ['dep`' + i + '.js'] }));
+  items.push({ id: '=cmd|x', label: '=cmd|x', level: 'quiet', why: 'No test touches it\nnew line', reach: 1, breaks: [] });
+  const meta = { name: 'o/r', kind: 'github', url: 'https://github.com/o/r', commit: 'abc1234' };
+  const md = R.attentionMarkdown(items, meta, 'files', '2026-12-21');
+  assert.strictEqual((md.match(/^- \[ \]/gm) || []).length, 56, 'all items, not the first 40');
+  assert(!/dep`0/.test(md), 'backticks stripped inside code spans');
+  const csv = R.attentionCsv(items, meta, 'files');
+  const lines = csv.replace(/^\ufeff/, '').trim().split('\r\n');
+  assert.strictEqual(lines.length, 57);
+  assert(lines[56].indexOf(",'=cmd|x,") > 0, 'formula-looking cells are defused');
+  assert(!/new line\r?\n/.test(csv.split('\r\n')[56] + '\n'), 'no raw newlines inside a row');
+  const brief = R.attentionBrief(items, meta, 'files', [{ id: 'core.js', inn: 9 }], '2026-12-21');
+  assert(/## Load-bearing/.test(brief) && /`core.js` — 9 files rely on it/.test(brief));
+  assert(/^56\. /m.test(brief) && /Add no new dependencies/.test(brief));
+  assert.strictEqual(R.exportName({ name: '../o/r <x>' }, 'attention.md'), 'o-r-x-attention.md');
 });
 
 runAll().then(() => console.log('\n' + passed + ' passed' + (process.exitCode ? ', some FAILED' : '')));

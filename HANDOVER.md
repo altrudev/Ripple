@@ -73,8 +73,8 @@ Node shape (both modes): `{ id, kind: 'file'|'package', sub, label, group, inn, 
 
 ## 5. Testing — every change
 
-1. `node tests/core.test.js` — 28 tests (incl. 7 safety guards: CSP, JSZip SRI, text-only rendering, token, size/file caps, link check, linear-time Go reader), must all pass.
-2. `node tests/browser.check.js` — 19 checks (incl. both lenses and an unknown report): example map, time, health, inside view + ripple, account groups/links/health, frame time < 16 ms, and **no page scroll across 40 states** (4 window sizes × selected / insight open / inside a file / time moved back). Needs Playwright + Chromium wherever you run it (on the VPS: `playwright-core` with Chromium in `~/.cache/ms-playwright`).
+1. `node tests/core.test.js` — 31 tests (incl. 7 safety guards: CSP, JSZip SRI, text-only rendering, token, size/file caps, link check, linear-time Go reader), must all pass.
+2. `node tests/browser.check.js` — 29 checks (incl. both lenses, an unknown report, and the attention export downloads): example map, time, health, inside view + ripple, account groups/links/health, frame time < 16 ms, and **no page scroll across 40 states** (4 window sizes × selected / insight open / inside a file / time moved back). Needs Playwright + Chromium wherever you run it (on the VPS: `playwright-core` with Chromium in `~/.cache/ms-playwright`).
 3. After deploying, a **real-data check** on the live page (VPS, `~/claude-scratch/pw/`): `ripple-settle.js` (altrudev account, waits for the layout to settle), `ripple-ghost.js`, `ripple-inside.js` (Lullwire-Relay → relay.go), `ripple-time.js` (+ PWX). These spend the VPS IP's GitHub allowance (~60 unauthenticated calls/hour): account map = 1 call, repo map ≈ 4.
 
 Always check the *busy* states, not just the empty map — the v0.7.1 scroll bug only showed with a long details panel open.

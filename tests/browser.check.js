@@ -64,6 +64,8 @@ function fakeAccount() {
   ok(s1.unit === 'files' && s1.n > 20, 'example map loads (' + s1.n + ' objects)');
   ok(s1.time, 'example has a time bar (built-in history)');
   ok(s1.rings > 5, 'health rings on code files');
+  const brief = await pg.evaluate(() => { const l = attentionList().map(exportItem); return { n: l.length, md: attentionBrief(l, S.meta, 'files', hubList(), today()) }; });
+  ok(brief.n > 0 && (brief.md.match(/^\d+\. /gm) || []).length === brief.n && /Load-bearing/.test(brief.md), 'agent brief: one task per flagged file, load-bearing files named');
   await pg.evaluate(() => { const r = document.getElementById('trange'); r.value = 1; r.dispatchEvent(new Event('input')); });
   ok(await pg.evaluate(() => S.nodes.some(n => n._hid)), 'time: files not yet added are hidden at an early commit');
 
@@ -115,6 +117,16 @@ function fakeAccount() {
   ok(s3.ghosts > 0, 'suggested links found (' + s3.ghosts + ')');
   ok(s3.warn > 0, 'health flags repos worth a look');
   ok(s3.ms < 16, 'a frame draws in under 16 ms (' + s3.ms.toFixed(2) + ' ms)');
+  // 3b. Needs attention → export: every item, a fix each, real files that download
+  await pg.evaluate(() => { const c = Array.from(document.querySelectorAll('.ins')).find(e => e.textContent.indexOf('Needs attention') === 0); c.click(); });
+  const nAtt = await pg.evaluate(() => attentionList().length);
+  ok(await pg.evaluate(() => ['exMd', 'exCsv', 'exBrief', 'exCopy'].every(id => document.getElementById(id))), 'export buttons in the Needs attention panel');
+  ok(await pg.evaluate(() => { const a = Array.from(document.querySelectorAll('.fixes a')); return a.length > 0 && a.every(x => x.href.indexOf('https://github.com/') === 0 && x.rel.indexOf('noopener') >= 0); }), 'each repo offers a fix link to GitHub');
+  for (const [id, re] of [['exMd', /^- \[ \]/gm], ['exCsv', /\r\n(?=\d)/g]]) {
+    const [dl] = await Promise.all([pg.waitForEvent('download', { timeout: 5000 }), pg.click('#' + id)]);
+    const txt = fs.readFileSync(await dl.path(), 'utf8');
+    ok((txt.match(re) || []).length === nAtt && /^test-attention\.(md|csv)$/.test(dl.suggestedFilename()), id + ' downloads all ' + nAtt + ' items as ' + dl.suggestedFilename());
+  }
   await pg.close();
 
   // 4. The page never scrolls — every size × every state that grows a panel

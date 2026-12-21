@@ -17,6 +17,7 @@ Ripple turns code into a live map. Every file (code, scripts, configs, workflows
 | **Switch things off** | Turn off a file, a package, a GitHub Action or a container image and see what breaks. |
 | **Replay history** | The time bar replays commits: files appear as they were added, each commit lights up what changed. |
 | **Look inside a file** | Zoom into a code file to see its functions and calls, and ripple through them. |
+| **Export what needs attention** | Take the riskiest-first list with you: a checklist (`.md`), a spreadsheet (`.csv`), or an **agent brief**, a step-by-step work order a coding agent can follow that names the load-bearing files to leave alone. Each repo gets a one-tap link to the GitHub page that fixes it. |
 | **Add a lens** | Drop in a [pqdocket](https://github.com/altrudev/PostQuantum) scan to see quantum-vulnerable crypto, or a [Living Architecture Nodes](https://github.com/altrudev/living-architecture-nodes) export to see which files have stale or missing architecture notes. |
 
 ## What it tells you

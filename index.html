@@ -119,6 +119,10 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 /* ---- Phase 2: health ---- */
 .why{display:flex;align-items:flex-start;gap:6px;margin-top:4px}
 .why i{flex:none;width:9px;height:9px;border-radius:50%;margin-top:4px;border:2px solid currentColor;background:transparent}
+.exrow{flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.fixes{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 6px 26px}
+.fixes a{font-size:12px;color:var(--teal,#5FB3B3);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:3px 9px;min-height:26px;display:inline-flex;align-items:center}
+.fixes a:hover{background:var(--panel2)}
 .risk{display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left}
 .risk small{color:var(--muted);font-size:12px;white-space:normal}
 /* ---- Phase 1: time bar ---- */
@@ -1096,6 +1100,83 @@ function applyLens(lens, nodes) {
   byId.forEach(function (v, id) { if (v.mark === 'quantum' || v.mark === 'stale' || v.mark === 'missing') targets.push(id); });
   return { byId: byId, unmatched: unmatched, targets: targets, strip: strip };
 }
+// ----- needs-attention export: rows with a fix each, as a checklist, a spreadsheet or an agent brief -----
+// item = { id, label, level, why, miss, reach, breaks: [ids most affected first], repo (account mode) }
+// meta = { name, kind, url, commit }. unit = 'repos' | 'files'. Pure: no DOM, no network.
+function ghBase(u) { return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(u || '') ? u : ''; }
+function attentionFix(item, meta, unit) {
+  var out = [];
+  if (unit === 'repos') {
+    var r = item.repo || {}, base = ghBase(r.url), br = encodeURIComponent(r.branch || 'main');
+    var w = item.why.toLowerCase();
+    if (w.indexOf('no readme') >= 0) out.push({ fix: 'Add a README: what it is, how to run it, one screenshot', link: base && base + '/new/' + br + '?filename=README.md' });
+    if (w.indexOf('no description') >= 0) out.push({ fix: 'Add a one-line description (gear icon next to About)', link: base });
+    if (w.indexOf('no license') >= 0) out.push({ fix: 'Pick a license so others may use it', link: base && base + '/community/license/new?branch=' + br });
+    if (/open issues/.test(w)) out.push({ fix: 'Close or label stale issues and pull requests', link: base && base + '/issues' });
+    if (!out.length) out.push({ fix: 'Look it over', link: base });
+    return out;
+  }
+  var src = srcBase(meta), file = src ? src + '/blob/' + (meta.commit || 'HEAD') + '/' + item.id.split('/').map(encodeURIComponent).join('/') : '';
+  if (/runtime/.test(item.why) && /^Tested/.test(item.why)) out.push({ fix: 'Check by hand the files it loads by name; the map can’t follow them', link: file });
+  else if (/runtime/.test(item.why)) out.push({ fix: 'Add a test, and check by hand the files it loads by name', link: file });
+  else if (item.level === 'warn') out.push({ fix: 'Add a test before anyone changes it — a break would reach ' + item.reach + ' file' + (item.reach === 1 ? '' : 's'), link: file });
+  else out.push({ fix: 'Add a test when you next change it', link: file });
+  return out;
+  function srcBase(m) { return m && m.kind !== 'zip' && m.kind !== 'inside' ? ghBase(m.url) : ''; }
+}
+var LEVEL_WORD = { warn: 'worth a look', quiet: 'quiet', ok: 'healthy' };
+function mdCode(s) { return '`' + String(s).replace(/[`\r\n]/g, '') + '`'; }
+function mdText(s) { return String(s).replace(/[\r\n]+/g, ' ').replace(/([\\[\]<>|*_])/g, '\\$1'); }
+function attentionMarkdown(items, meta, unit, when) {
+  var L = ['# Needs attention — ' + mdText(meta.name), '', 'Mapped with Ripple on ' + when + (meta.commit ? ' at commit ' + meta.commit.slice(0, 7) : '') + '. ' + items.length + ' item' + (items.length === 1 ? '' : 's') + ', riskiest first.', ''];
+  if (!items.length) L.push('Nothing stands out.');
+  items.forEach(function (it) {
+    var fx = attentionFix(it, meta, unit);
+    L.push('- [ ] **' + mdCode(it.label) + '** — ' + mdText(it.why) + ' (' + LEVEL_WORD[it.level] + ')');
+    if (unit !== 'repos' && it.reach) L.push('  - If it breaks: ' + it.reach + ' file' + (it.reach === 1 ? '' : 's') + (it.breaks.length ? ', e.g. ' + it.breaks.slice(0, 4).map(mdCode).join(', ') : ''));
+    fx.forEach(function (f) { L.push('  - Fix: ' + mdText(f.fix) + (f.link ? ' — <' + f.link + '>' : '')); });
+  });
+  return L.join('\n') + '\n';
+}
+function csvCell(v) {
+  var s = String(v == null ? '' : v).replace(/\r?\n/g, ' ');
+  if (/^[=+\-@\t]/.test(s)) s = "'" + s; // a spreadsheet would run it as a formula
+  return /[",;]/.test(s) || s !== s.trim() ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function attentionCsv(items, meta, unit) {
+  var rows = [['rank', unit === 'repos' ? 'repo' : 'file', 'level', 'reason', 'would affect', 'fix', 'link', 'done']];
+  items.forEach(function (it, i) {
+    var fx = attentionFix(it, meta, unit);
+    rows.push([i + 1, it.label, LEVEL_WORD[it.level], it.why, unit === 'repos' ? '' : it.reach, fx.map(function (f) { return f.fix; }).join(' · '), (fx.filter(function (f) { return f.link; })[0] || {}).link || '', '']);
+  });
+  return '\ufeff' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n') + '\r\n';
+}
+// hubs = [{ id, inn }] most relied on first: the files to leave alone unless a task needs them.
+function attentionBrief(items, meta, unit, hubs, when) {
+  var what = unit === 'repos' ? 'the GitHub account ' + mdCode(meta.name) : 'the repository ' + mdCode(meta.name) + (meta.commit ? ' at commit ' + meta.commit.slice(0, 7) : '');
+  var L = ['# Work order — ' + mdText(meta.name), '', 'Ripple mapped ' + what + ' on ' + when + ' and ranked what needs attention by how much depends on it and what is missing. Work through the tasks in order.', '', '## Rules', ''];
+  if (unit === 'repos') L.push('- These are repository housekeeping tasks. Change only the README, description, license or issues named in each task.', '- Write README and description text from what the code actually does; do not invent features.', '- If a task needs a decision only the owner can make (which license, closing someone else\'s issue), stop and ask.');
+  else L.push('- One task at a time. After each, run the existing tests and stop if anything fails.', '- Add tests; do not change behaviour unless a test shows a bug, and report the bug instead of fixing it silently.', '- Add no new dependencies.');
+  if (unit !== 'repos' && hubs.length) {
+    L.push('', '## Load-bearing — change with care', '', 'Many files rely on these. Read them, but change them only if a task cannot be done otherwise, and say why.', '');
+    hubs.slice(0, 5).forEach(function (h) { L.push('- ' + mdCode(h.id) + ' — ' + h.inn + ' file' + (h.inn === 1 ? '' : 's') + ' rely on it'); });
+  }
+  L.push('', '## Tasks', '');
+  if (!items.length) L.push('Nothing stands out. No tasks.');
+  items.forEach(function (it, i) {
+    var fx = attentionFix(it, meta, unit);
+    L.push((i + 1) + '. ' + mdCode(it.label) + ' — ' + fx.map(function (f) { return mdText(f.fix); }).join('; ') + '.');
+    L.push('   - Why: ' + mdText(it.why) + '.');
+    if (unit !== 'repos' && it.breaks.length) L.push('   - Depends on it: ' + it.breaks.slice(0, 6).map(mdCode).join(', ') + (it.reach > 6 ? ' and ' + (it.reach - 6) + ' more' : '') + '.');
+    L.push('   - Done when: ' + (unit === 'repos' ? 'the change shows on the repo page' : 'a test covers it and all tests pass') + '.');
+  });
+  L.push('', 'When finished, list each task as done, skipped (and why), or blocked.');
+  return L.join('\n') + '\n';
+}
+function exportName(meta, kind) {
+  var n = String(meta.name || 'ripple').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'ripple';
+  return n + '-' + kind;
+}
 // ===== CORE END =====
 
 var SAMPLE = {
@@ -1341,7 +1422,7 @@ function buildAccountGraph(owner, repos) {
     var pur = classifyPurpose(r.name, r.description, r.topics, r._f['README.md'] || r._f['readme.md']);
     nodes.push({ id: 'repo:' + r.name, kind: 'file', sub: 'repo', label: r.name, group: group, unknown: 0,
       groups: { purpose: pur.label, family: group, language: r.language || 'Other' }, purposeWords: pur.words,
-      repo: { desc: r.description || '', lang: r.language || '', stars: r.stargazers_count || 0, pushed: (r.pushed_at || '').slice(0, 10), created: Date.parse(r.created_at) || 0, pushedT: Date.parse(r.pushed_at) || 0, readme: !!(r._f['README.md'] || r._f['readme.md']), license: r.license ? (r.license.spdx_id || 'yes') : '', issues: r.open_issues_count || 0, url: r.html_url, archived: r.archived, deps: info.deps.length, size: r.size || 0 } });
+      repo: { desc: r.description || '', lang: r.language || '', stars: r.stargazers_count || 0, pushed: (r.pushed_at || '').slice(0, 10), created: Date.parse(r.created_at) || 0, pushedT: Date.parse(r.pushed_at) || 0, readme: !!(r._f['README.md'] || r._f['readme.md']), license: r.license ? (r.license.spdx_id || 'yes') : '', issues: r.open_issues_count || 0, url: r.html_url, branch: r.default_branch || '', archived: r.archived, deps: info.deps.length, size: r.size || 0 } });
   });
   var depUse = new Map();
   repos.forEach(function (r) {
@@ -2068,9 +2149,9 @@ function setupHealth() {
 function attentionList() {
   var out = [];
   S.health.forEach(function (h, id) {
-    var n = S.byId.get(id), reach = rippleFrom([id], S.byId).size - 1;
-    if (h.level === 'warn') out.push({ n: n, h: h, risk: (reach + 1) * (h.miss || 1) * 10 });
-    else if (h.level === 'quiet' && S.unit !== 'repos' && reach > 0) out.push({ n: n, h: h, risk: reach });
+    var n = S.byId.get(id), rip = rippleFrom([id], S.byId), reach = rip.size - 1;
+    if (h.level === 'warn') out.push({ n: n, h: h, rip: rip, reach: reach, risk: (reach + 1) * (h.miss || 1) * 10 });
+    else if (h.level === 'quiet' && S.unit !== 'repos' && reach > 0) out.push({ n: n, h: h, rip: rip, reach: reach, risk: reach });
   });
   return out.sort(function (a, b) { return b.risk - a.risk || a.n.label.localeCompare(b.n.label); });
 }
@@ -2090,14 +2171,46 @@ function showAttention(card, list, d) {
   p.appendChild(el('div', { class: 'row', style: 'justify-content:space-between' }, [el('h3', { text: 'Needs attention' }), el('button', { class: 'chip', type: 'button', 'aria-label': 'Close', onclick: function () { p.hidden = true; card.classList.remove('on'); } }, ['✕'])]));
   p.appendChild(el('span', { class: 'hint', text: d + '. Riskiest first: how much depends on it × what’s missing.' }));
   if (!list.length) p.appendChild(el('span', { class: 'hint', text: 'Nothing stands out. Every ring is green or quiet with no reach.' }));
-  list.slice(0, 40).forEach(function (x) {
+  var items = list.map(exportItem), unit = S.unit === 'repos' ? 'repos' : 'files';
+  if (list.length) {
+    p.appendChild(el('span', { class: 'hint', text: 'Take the whole list with you — every item with its fix:' }));
+    p.appendChild(el('div', { class: 'row exrow' }, [
+      el('button', { class: 'chip', type: 'button', id: 'exMd', title: 'A to-do list (.md) for a GitHub issue, Notion or any notes app', onclick: function () { saveText(exportName(S.meta, 'attention.md'), attentionMarkdown(items, S.meta, unit, today()), 'text/markdown'); } }, ['Checklist']),
+      el('button', { class: 'chip', type: 'button', id: 'exCsv', title: 'A spreadsheet (.csv) to sort and tick off', onclick: function () { saveText(exportName(S.meta, 'attention.csv'), attentionCsv(items, S.meta, unit), 'text/csv'); } }, ['Spreadsheet']),
+      el('button', { class: 'chip', type: 'button', id: 'exBrief', title: 'Step-by-step instructions (.md) a coding agent can follow', onclick: function () { saveText(exportName(S.meta, 'agent-brief.md'), attentionBrief(items, S.meta, unit, hubList(), today()), 'text/markdown'); } }, ['Agent brief']),
+      el('button', { class: 'chip', type: 'button', id: 'exCopy', title: 'Copy the agent brief to paste into an AI chat', onclick: function (e) { copyText(attentionBrief(items, S.meta, unit, hubList(), today()), e.currentTarget); } }, ['Copy brief'])
+    ]));
+  }
+  list.slice(0, 40).forEach(function (x, i) {
     p.appendChild(el('button', { class: 'link risk', type: 'button', onclick: function () { select(x.n.id); centerOn(x.n); } }, [
       el('span', { class: 'why', style: 'margin:0;color:' + HEALTH_COLOR[x.h.level] }, [el('i'), el('b', { style: 'color:var(--text)', text: S.unit === 'repos' ? x.n.label : x.n.id })]),
       el('small', { text: x.h.why })
     ]));
+    var fx = attentionFix(items[i], S.meta, unit).filter(function (f) { return f.link; });
+    if (fx.length) p.appendChild(el('div', { class: 'fixes' }, fx.map(function (f) { return el('a', { href: f.link, target: '_blank', rel: 'noopener noreferrer', title: f.fix }, [shortFix(f.fix) + ' ↗']); })));
   });
   if (list.length > 40) p.appendChild(el('span', { class: 'hint', text: '+' + (list.length - 40) + ' more' }));
   openSheet(true); $('#side').scrollTop = 0;
+}
+function exportItem(x) {
+  var b = []; x.rip.forEach(function (d, id) { if (id !== x.n.id) b.push([d, id]); });
+  b.sort(function (a, c) { return a[0] - c[0] || (a[1] < c[1] ? -1 : 1); });
+  var lab = function (id) { var m = S.byId.get(id); return S.unit === 'repos' ? (m ? m.label : id) : id; };
+  return { id: x.n.id, label: S.unit === 'repos' ? x.n.label : x.n.id, level: x.h.level, why: x.h.why, miss: x.h.miss, reach: x.reach, breaks: b.map(function (p) { return lab(p[1]); }), repo: x.n.repo };
+}
+function hubList() {
+  return S.nodes.filter(function (n) { return n.kind === 'file' && !n.repo && n.inn.length >= 3; }).sort(function (a, b) { return b.inn.length - a.inn.length || (a.id < b.id ? -1 : 1); }).map(function (n) { return { id: n.id, inn: n.inn.length }; });
+}
+function shortFix(f) { return /README/.test(f) ? 'Add README' : /description/.test(f) ? 'Edit About' : /license/i.test(f) ? 'Add license' : /issues/.test(f) ? 'Issues' : 'Open file'; }
+function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function saveText(name, text, type) {
+  var url = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' })), a = el('a', { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+}
+function copyText(text, btn) {
+  var done = function (ok) { var t = btn.textContent; btn.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(function () { btn.textContent = t; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+  else done(false);
 }
 function healthLegend() {
   var sp = document.createElement('span');
