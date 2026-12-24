@@ -24,9 +24,9 @@ A code visualizer by ALTRU.dev. Code becomes visual objects on a live map; switc
 | Plan + status per phase | `ROADMAP.md` |
 | Working copy used for deploys | VPS, `~/Ripple` (a normal clone of this repo) |
 | **Private ops note** (host, SSH alias, live path, backups, product DB row) | VPS, `~/Ripple-HANDOFF.md` — kept out of this public repo on purpose |
-| Real-data check scripts | VPS, `~/claude-scratch/pw/ripple-*.js` (see §5) |
+| Real-data check scripts | VPS, `~/scratch/pw/ripple-*.js` (see §5) |
 
-The VPS is reachable from Claude sessions through Desktop Commander (device `vps-377a113a`). The GitHub CLI there is logged in as `altrudev`.
+The VPS is reachable from chat sessions through Desktop Commander (device `vps-377a113a`). The GitHub CLI there is logged in as `altrudev`.
 
 ## 3. What's shipped
 
@@ -76,7 +76,7 @@ Node shape (both modes): `{ id, kind: 'file'|'package', sub, label, group, inn, 
 1. `node tests/core.test.js` — 41 tests (incl. safety guards: CSP script hash, in-page fonts, JSZip SRI, text-only rendering, token custody run against the real loaders with a fake GitHub, size/file caps, link checks, GitHub error wording, newest-load-wins, linear-time Go reader), must all pass. Also runs in GitHub Actions on every push.
    - **After ANY edit to the inline script: `node tools/csp-hash.js`** — the CSP allows the script only by its SHA-256 hash; a stale hash blanks the page. `--check` is in CI and in the core tests.
 2. `node tests/browser.check.js` — 32 checks (incl. a fake-GitHub race: slow load then fast load, the fast map must stay; no CSP refusals; in-page fonts load) (incl. both lenses, an unknown report, and the attention export downloads): example map, time, health, inside view + ripple, account groups/links/health, frame time < 16 ms, and **no page scroll across 40 states** (4 window sizes × selected / insight open / inside a file / time moved back). Needs Playwright + Chromium wherever you run it (on the VPS: `playwright-core` with Chromium in `~/.cache/ms-playwright`).
-3. After deploying, a **real-data check** on the live page (VPS, `~/claude-scratch/pw/`): `ripple-settle.js` (altrudev account, waits for the layout to settle), `ripple-ghost.js`, `ripple-inside.js` (Lullwire-Relay → relay.go), `ripple-time.js` (+ PWX). These spend the VPS IP's GitHub allowance (~60 unauthenticated calls/hour): account map = 1 call, repo map ≈ 4.
+3. After deploying, a **real-data check** on the live page (VPS, `~/scratch/pw/`): `ripple-settle.js` (altrudev account, waits for the layout to settle), `ripple-ghost.js`, `ripple-inside.js` (Lullwire-Relay → relay.go), `ripple-time.js` (+ PWX). These spend the VPS IP's GitHub allowance (~60 unauthenticated calls/hour): account map = 1 call, repo map ≈ 4.
 
 Always check the *busy* states, not just the empty map — the v0.7.1 scroll bug only showed with a long details panel open.
 
@@ -104,7 +104,7 @@ Always check the *busy* states, not just the empty map — the v0.7.1 scroll bug
 
 - **Editing the big file:** small Python find-and-replace scripts that assert each snippet is found exactly once, then run the tests. Safer than rewriting the 100 KB file.
 - **Getting work to the VPS:** push to GitHub, then `git pull` in `~/Ripple`. To try something on the VPS before merging, push a `wip-*` branch and `git show origin/wip-x:index.html`; squash-merge into `main` afterwards.
-- **Deleting a branch:** the Claude session's git proxy refuses it — run `gh api -X DELETE repos/altrudev/Ripple/git/refs/heads/<branch>` on the VPS.
+- **Deleting a branch:** a sandboxed session's git proxy refuses it — run `gh api -X DELETE repos/altrudev/Ripple/git/refs/heads/<branch>` on the VPS.
 - **Desktop Commander** returns after ~3 s: start long jobs in the background (`(cmd > /tmp/x.log 2>&1 &)`), wait, then read the log.
 - **Screenshots of the map:** the force layout needs ~5–9 s to settle; screenshot earlier and clusters look mixed when they aren't.
 - **GitHub limits:** on 2026-11-18 the VPS `gh` login used all 5,000 calls for an hour — something else on the VPS calls GitHub heavily (Ripple used < 200). If `gh` returns 403, check `gh api rate_limit` and wait for the reset.

@@ -14,7 +14,7 @@ The goal of the next versions is to make the map feel **alive** (time, health), 
 | Repo mode (`github.com/owner/repo`) | ✅ Every text file is an object: code ●, script ⬢, config/workflow ▲, doc ▮, outside package/tool/action/image ◆ |
 | Account mode (`github.com/owner`) | ✅ Every non-fork repo is an object (rounded square, sized by repo size), coloured by name family, linked by imports / links / mentions; shared outside packages as ◆ |
 | Drill-down | ✅ Account → "Map its files" → repo map → "← All repos" back |
-| Zip mode + built-in sample | ✅ Works offline, also inside claude.ai previews |
+| Zip mode + built-in sample | ✅ Works offline, also inside sandboxed page previews |
 | Ripple | ✅ Switch any object off → animated ripple through dependents, count + list of affected |
 | Insights | ✅ Most relied on, nothing uses these, outside dependencies, installed-never-imported, missing references, runtime-loaded code; account: standalone repos, families |
 | Engine model export | ✅ JSON: nodes, edges (typed), levers, effects, snapshot |

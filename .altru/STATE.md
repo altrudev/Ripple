@@ -1,5 +1,5 @@
 # STATE - Ripple
-Updated: 2026-12-21 (deploy) by Claude (chat) on the VPS
+Updated: 2026-12-21 (deploy) by a chat session on the VPS
 
 ## Now
 Audit fixes (PR #1, merge 7a44de9) are live at altru.dev/apps/ripple/try since 2026-12-21 21:10 UTC. Live sha256 97e02ea7... = repo; frame/nosniff headers served.
@@ -11,6 +11,7 @@ Audit fixes (PR #1, merge 7a44de9) are live at altru.dev/apps/ripple/try since 2
 - Audit evidence + scripts: VPS ~/audits/ripple-20261221/
 
 ## Next
+0. DDC sweep 2026-12-23: fixes F1-F5 on branch altru/ddc-audit-20261223 (not merged, not deployed). Evidence: VPS ~/audits/ripple-20261223/FINDINGS.md. F6 (assistant named in the embedded RadialD example) needs a RadialD fix first.
 1. Roadmap Phase 6 (Movement), then 7 (Homepage portfolio + VPS snapshot service) - see ROADMAP.md
 
 ## Gotchas
